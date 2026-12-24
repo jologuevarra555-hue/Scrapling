@@ -1,15 +1,18 @@
 """python -m jobs read ADDRESS     read one page and save it in the output folder
-python -m jobs check            read five real job sites, to see that everything works on this computer"""
+python -m jobs check            test the protections and read five real job sites"""
 
 import argparse
 import logging
 import os
 import re
+import socket
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .reader import NotRead, Unsafe, read
+from . import reader
+from .reader import NotRead, read
+from .safety import GATEWAY, KNOWN_BAD, Unsafe, check_address
 
 OUTPUT = Path(os.environ.get("JOBS_OUTPUT", "output"))
 SITES = (
@@ -53,7 +56,55 @@ def read_one(url: str) -> int:
     return 1 if page.nearly_empty else 0
 
 
+def _refused(url: str, because: str) -> bool:
+    try:
+        check_address(url)
+    except Unsafe as e:
+        return because in str(e)
+    return False
+
+
+def _no_way_around() -> bool:
+    """A program that ignores the gateway must not reach the internet."""
+    try:
+        socket.create_connection(("1.1.1.1", 443), timeout=4).close()
+    except OSError:
+        return True
+    return False
+
+
+def _certificate_refused(way) -> bool:
+    try:
+        way("https://self-signed.badssl.com/")
+    except Exception as e:  # each way has its own kinds of error
+        return bool(reader.CERTIFICATE.search(str(e)))
+    return False
+
+
+# Harmless test sites: badssl.com is the Chromium project's, testcategory.com is Cloudflare's
+PROTECTIONS = (
+    ("the home network is closed", lambda: _refused("http://192.168.1.1/", "private network")),
+    ("known dangerous sites are refused", lambda: _refused("https://malware.testcategory.com/", KNOWN_BAD)),
+    ("there is no way around the gateway", _no_way_around),
+    ("the download refuses a broken certificate", lambda: _certificate_refused(reader._download)),
+    ("the browser refuses a broken certificate", lambda: _certificate_refused(reader._browse)),
+)
+
+
+def check_protections() -> bool:
+    good = 0
+    for name, works in PROTECTIONS:
+        fine = works()
+        good += fine
+        print(f"{'OK    ' if fine else 'FAILED'}  {name}", flush=True)
+    print(f"{good} of {len(PROTECTIONS)} protections work.\n", flush=True)
+    return good == len(PROTECTIONS)
+
+
 def check() -> int:
+    if not GATEWAY:
+        print("Not in the Docker box: the protections are not tested.\n")
+    safe = check_protections() if GATEWAY else True
     good = 0
     for name, url in SITES:
         try:
@@ -68,7 +119,7 @@ def check() -> int:
         good += 1
         print(f"OK      {name}: {len(page.text)} characters with the {page.how}, {page.seconds} s", flush=True)
     print(f"\n{good} of {len(SITES)} job sites were read.")
-    return 0 if good == len(SITES) else 1
+    return 0 if safe and good == len(SITES) else 1
 
 
 def main(argv=None) -> int:
@@ -76,7 +127,7 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("read", help="read one page and save it in the output folder")
     one.add_argument("address")
-    commands.add_parser("check", help="read five real job sites, to see that everything works")
+    commands.add_parser("check", help="test the protections and read five real job sites")
     args = parser.parse_args(argv)
     import scrapling.core.utils  # noqa: F401  (it sets up its own log first)
 

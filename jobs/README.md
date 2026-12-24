@@ -3,14 +3,16 @@
 Our own part of this fork of [Scrapling](https://github.com/D4Vinci/Scrapling). It reads employers' official job sites for
 [Job Finder](https://github.com/jologuevarra555-hue/Job-board). The plan is in that repository: `docs/SCRAPER_PLAN.md`.
 
-**Now at step 1:** it reads one page at a time. It does not collect jobs yet.
+**Now at step 2:** it reads one page at a time, behind a safety wall. It does not collect jobs yet.
 
 ## Set it up on Windows
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Wait until it says "Engine running".
 2. Download this code: [ZIP file](https://github.com/jologuevarra555-hue/Scrapling/archive/refs/heads/job-scraper.zip). Unpack it.
 3. Open the `jobs` folder inside it. Click the address bar at the top of the window, type `cmd` and press Enter. A black window opens.
 4. Type `scraper setup` and press Enter. This takes several minutes the first time.
-5. Type `scraper check`. It reads five real job sites and should end with "5 of 5 job sites were read."
+5. Type `scraper check`. It should say "5 of 5 protections work." and end with "5 of 5 job sites were read."
+
+**To update:** download the ZIP again, unpack it in place of the old folder, and do steps 3 to 5 again.
 
 To read any page, keep the quotes around the address:
 
@@ -33,16 +35,20 @@ It stops at once when an address is not safe, the security certificate is broken
 | It runs in a Docker box, not as administrator, and sees one folder of the computer: `jobs\output` | `compose.yaml`, `Dockerfile` |
 | Chrome's own sandbox is on (Scrapling leaves it off) | `reader.py`, `seccomp.json` |
 | Broken security certificates are refused (Scrapling's browser accepts them) | `reader.py` |
-| Addresses inside the home network are refused (Scrapling allows them) | `__init__.py`, `reader.py` |
+| The scraper and its browser have no internet of their own. Everything goes through a small gateway that checks each connection, also those a page makes by itself | `gateway.py`, `compose.yaml` |
+| Addresses inside the home network are refused (Scrapling allows them) | `safety.py`, `__init__.py` |
+| Known dangerous sites are refused: names are looked up with Cloudflare's free malware-blocking service (1.1.1.2) | `compose.yaml`, `safety.py` |
+| Only the ordinary web ports, and at most 100 MB per connection | `gateway.py` |
 | Downloads are refused; only the text of a page is saved | `reader.py`, `__main__.py` |
 | Every package has an exact version and fingerprint | `requirements.txt` |
 
-**Not there yet (step 2):** a list of known bad sites, and a wall between a page opened in the browser and the home network. Until then, use it only for employers'
-official sites.
+`scraper check` tests five of these on your own computer each time. If one says FAILED, do not use the scraper until it is fixed.
+
+No list knows every dangerous site, so still use it only for employers' official sites.
 
 ## For whoever works on this
 - Everything of ours is in `jobs/`. Leave Scrapling's own files alone, so its updates still go in.
 - This repository is public: no passwords, keys, proxy logins or personal details.
-- Tests: `pip install -e ".[rag]" pytest`, then `python -m pytest jobs/tests`.
+- Tests: `pip install -e ".[rag]" pytest pyyaml`, then `python -m pytest jobs/tests`.
 - `seccomp.json` is [Playwright's profile](https://github.com/microsoft/playwright/blob/main/utils/docker/seccomp_profile.json) (Apache 2.0), unchanged.
 - New package versions: run the command at the top of `requirements.txt`, look at what changed, test, then save.

@@ -1,22 +1,47 @@
 name: job-scraper
+
+x-locked: &locked
+  image: job-scraper
+  read_only: true                   # it cannot change its own program
+  cap_drop: [ALL]
+  init: true
+
 services:
   scraper:
+    <<: *locked
     build:
       context: ..
       dockerfile: jobs/Dockerfile
-    image: job-scraper
+    depends_on: [gateway]
+    networks: [inside]              # no way out except through the gateway
+    environment:
+      JOBS_GATEWAY: http://gateway:3128
     volumes:
       - ./output:/output            # the only folder of the computer it can see
-    read_only: true                 # it cannot change its own program
     tmpfs:
       - /tmp:mode=1777,size=1g      # scratch space, gone when it stops
-    cap_drop: [ALL]
     cap_add: [SYS_CHROOT]           # Chrome's sandbox locks its pages in with it; the scraper itself does not get it
     security_opt:
       - no-new-privileges:true
       - seccomp:./seccomp.json      # lets Chrome use its own sandbox (Playwright's profile)
-    init: true
     shm_size: 1g
     mem_limit: 3g
     cpus: 2
     pids_limit: 512
+
+  gateway:                          # checks every connection (gateway.py). It opens no port on the computer.
+    <<: *locked
+    pull_policy: never              # only the program built here, never one of the same name from the internet
+    entrypoint: [python, -m, jobs.gateway]
+    command: []
+    networks: [inside, outside]
+    dns: [1.1.1.2, 1.0.0.2]         # Cloudflare's free name service that answers 0.0.0.0 for known dangerous sites
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+
+networks:
+  inside:
+    internal: true
+  outside:

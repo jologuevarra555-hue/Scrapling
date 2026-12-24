@@ -4,12 +4,11 @@ browser that solves Cloudflare's check. The first page with real content wins.
 An address that is not safe, a broken security certificate, a page that is gone and "too many requests" end the attempt:
 another way in would not help, or would make things worse."""
 
-import ipaddress
 import re
-import socket
 import time
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+
+from .safety import GATEWAY, Unsafe, check_address
 
 TIMEOUT = 30  # seconds, plain download
 BROWSER_TIMEOUT = 60_000  # milliseconds
@@ -32,10 +31,7 @@ ROBOT_CHECK = re.compile(
     re.I,
 )
 CERTIFICATE = re.compile(r"certificate|ERR_CERT|ERR_SSL|SSL routines", re.I)
-
-
-class Unsafe(Exception):
-    """The address may not be opened at all."""
+REFUSED = re.compile(r"CONNECT\b.*\b403|\b403\b.*CONNECT", re.I)  # the gateway said no, usually after a redirect
 
 
 class NotRead(Exception):
@@ -63,34 +59,12 @@ class Page:
         return len(self.text) < LITTLE_TEXT
 
 
-def check_address(url: str, resolver=socket.getaddrinfo) -> None:
-    """Only ordinary public web addresses. Raises Unsafe otherwise."""
-    try:
-        parts = urlsplit(url)
-        host, port = parts.hostname, parts.port
-    except ValueError:
-        raise Unsafe("this is not a valid web address") from None
-    if parts.scheme not in ("http", "https") or not host:
-        raise Unsafe("only http:// and https:// addresses are read")
-    if "@" in parts.netloc:
-        raise Unsafe("an address with a user name or password is not read")
-    if port not in (None, 80, 443):
-        raise Unsafe("only the standard web ports are read")
-    try:
-        answers = resolver(host, port or 443, proto=socket.IPPROTO_TCP)
-    except (OSError, UnicodeError):
-        raise Unsafe(f"the site name {host} could not be found") from None
-    for answer in answers:
-        ip = ipaddress.ip_address(answer[4][0].split("%")[0])
-        ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global or ip.is_multicast:
-            raise Unsafe(f"{host} points inside a private network ({ip})")
-
-
 def _download(url: str):
     from scrapling.fetchers import Fetcher
 
-    return Fetcher.get(url, impersonate="chrome", timeout=TIMEOUT, retries=1, follow_redirects="safe", verify=True)
+    # Behind the gateway every redirect is checked there. Scrapling's own check would only see the gateway's address.
+    way_out = {"proxy": GATEWAY, "follow_redirects": True} if GATEWAY else {"follow_redirects": "safe"}
+    return Fetcher.get(url, impersonate="chrome", timeout=TIMEOUT, retries=1, verify=True, **way_out)
 
 
 def _wait_for_text(page) -> None:
@@ -117,6 +91,7 @@ def _browse(url: str, solve: bool = False):
         timeout=BROWSER_TIMEOUT,
         retries=1,
         solve_cloudflare=solve,
+        proxy=GATEWAY or None,
         additional_args=SAFE_BROWSER,
     )
 
@@ -150,6 +125,8 @@ def read(url: str, *, ways=WAYS, check=check_address) -> Page:
             tried.append(f"{how}: {reason}")
             if CERTIFICATE.search(str(e)):
                 raise NotRead("the site's security certificate is not in order", tried) from e
+            if GATEWAY and REFUSED.search(str(e)):
+                raise Unsafe("it leads to an address that is not safe") from e
             continue
 
         if page.url != url:

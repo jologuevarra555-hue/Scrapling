@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import socket
 import threading
 from pathlib import Path
@@ -196,3 +197,8 @@ def test_the_box_keeps_its_locks():
     for service in (scraper, wall):
         assert service["read_only"] is True and service["cap_drop"] == ["ALL"] and "ports" not in service
         assert "no-new-privileges:true" in service["security_opt"]
+
+
+def test_the_box_holds_one_exact_version_of_job_finder():
+    dockerfile = (Path(__file__).parents[1] / "Dockerfile").read_text()
+    assert re.search(r"^ARG JOB_FINDER_VERSION=[0-9a-f]{40}$", dockerfile, re.M)

@@ -1,0 +1,4 @@
+# What Job Finder's readers need besides Scrapling (its own requirements.txt)
+pypdf>=7.4.2
+beautifulsoup4>=4.15.0
+markdownify>=1.2.4

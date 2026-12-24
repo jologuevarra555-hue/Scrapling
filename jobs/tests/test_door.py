@@ -1,0 +1,200 @@
+import json
+
+import pytest
+
+from jobs import compare, door
+from jobs.door import Got, Refused
+from jobs.memory import TRY_AGAIN, Memory
+from jobs.pace import Pace, server
+from jobs.report import Report
+from jobs.safety import Unsafe
+
+URL = "https://jobs.example.ca/list"
+HTML = b"<html><body>" + b"Clerk. " * 100 + b"</body></html>"
+
+
+class Clock:
+    def __init__(self):
+        self.now, self.slept = 0.0, []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def site(monkeypatch):
+    """A made-up site: `downloads` and `visits` are what it answers, one after the other."""
+
+    class Site:
+        downloads, visits, asked = [], [], []
+
+        def answer(self, how, url, queue):
+            self.asked.append(how)
+            a = queue.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            status, body, *rest = a
+            final = rest[0] if rest else url
+            kind = "text/html" if body.lstrip().startswith(b"<") else "application/json"
+            return Got(url, final, status, kind, body, how)
+
+    s = Site()
+    s.downloads, s.visits, s.asked, s.clock = [], [], [], Clock()
+    monkeypatch.setattr(door, "_check", lambda url: None)
+    monkeypatch.setattr(door, "_download", lambda url, *a: (s.answer("download", url, s.downloads), "7"))
+    monkeypatch.setattr(door, "_visit", lambda url, solve, sel=None: s.answer("solver" if solve else "browser", url, s.visits))
+    monkeypatch.setattr(door, "pace", Pace(s.clock, s.clock.sleep))
+    monkeypatch.setattr(door, "memory", Memory())
+    monkeypatch.setattr(door, "report", Report())
+    monkeypatch.setattr(door, "known", set())
+    monkeypatch.setattr(door, "_broken", {})
+    return s
+
+
+def test_a_download_that_works_is_given_back_exactly(site):
+    site.downloads = [(200, b'{"jobs": []}')]
+    got = door.fetch(URL)
+    assert (got.body, got.content_type, site.asked) == (b'{"jobs": []}', "application/json", ["download"])
+
+
+@pytest.mark.parametrize("first", [(403, HTML), (200, b"<title>Pardon Our Interruption</title>")])
+def test_a_refusal_goes_to_the_browser_and_is_remembered(site, first):
+    site.downloads, site.visits = [first], [(200, HTML), (200, HTML)]
+    assert door.fetch(URL).how == "browser"
+    assert door.fetch(URL).how == "browser"
+    assert site.asked == ["download", "browser", "browser"]
+
+
+def test_cloudflare_goes_to_the_solver(site):
+    check = (403, b"<title>Just a moment...</title>cType: 'managed'")
+    site.downloads, site.visits = [check], [check, (200, HTML)]
+    assert door.fetch(URL).how == "solver"
+
+
+def test_too_many_requests_means_waiting_never_another_way_in(site):
+    site.downloads = [(429, b"<p>")] * 3
+    with pytest.raises(Refused) as e:
+        door.fetch(URL)
+    assert e.value.status == 429 and "HTTP 429" in str(e.value)
+    assert site.asked == ["download"] * 3 and sum(site.clock.slept) >= 14
+
+
+def test_a_page_that_is_gone_is_an_answer(site):
+    site.downloads = [(404, HTML)]
+    with pytest.raises(Refused) as e:
+        door.fetch(URL)
+    assert e.value.status == 404 and site.asked == ["download"]
+
+
+def test_a_passing_fault_is_tried_again(site):
+    site.downloads = [(503, HTML), ConnectionError("reset"), (200, HTML)]
+    assert door.fetch(URL).how == "download"
+
+
+@pytest.mark.parametrize("ask", [{"expect": "pdf"}, {"payload": {"q": 1}}, {"visit": "a visit"}])
+def test_the_browser_is_not_used_where_it_cannot_help(site, ask):
+    site.downloads = [(403, HTML)]
+    with pytest.raises(Refused) as e:
+        door.fetch(URL, **ask)
+    assert e.value.status == 403 and site.asked == ["download"]
+
+
+def test_a_site_the_browser_cannot_read_is_left_alone_after_a_while(site):
+    site.downloads, site.visits = [(403, HTML)] * 5, [(403, HTML)] * 5
+    for _ in range(5):
+        with pytest.raises(Refused):
+            door.fetch(URL)
+    assert site.asked.count("browser") == door.GIVE_UP
+
+
+def test_a_broken_certificate_stops_the_site_and_is_reported(site):
+    site.downloads = [Exception("SSL certificate problem: self-signed certificate")]
+    with pytest.raises(Refused, match="safety"):
+        door.fetch(URL)
+    assert site.asked == ["download"] and "STOPPED FOR SAFETY" in door.report.text()
+
+
+def test_a_site_that_sends_us_to_a_strange_address_is_stopped(site):
+    door.know([URL, "https://acme.bamboohr.com/careers"])
+    site.downloads = [(200, HTML, "https://strange.example.net/"), (200, HTML, "https://acme.bamboohr.com/careers")]
+    with pytest.raises(Refused, match="strange|example.net"):
+        door.fetch(URL)
+    assert door.fetch(URL).how == "download"
+
+
+def test_an_unsafe_address_is_never_asked(site, monkeypatch):
+    def check(url):
+        raise Unsafe("points inside a private network")
+
+    monkeypatch.undo()
+    monkeypatch.setattr(door, "check_address", check)
+    monkeypatch.setattr(door, "report", Report())
+    with pytest.raises(Refused, match="safety"):
+        door.fetch(URL)
+
+
+@pytest.mark.parametrize("expect, body", [("pdf", HTML), ("html", b'{"a": 1}')])
+def test_something_else_than_expected_is_an_error(site, expect, body):
+    site.downloads = [(200, body)]
+    with pytest.raises(Refused, match="expected"):
+        door.fetch(URL, expect=expect)
+
+
+def test_data_shown_by_chrome_is_unwrapped():
+    data = json.dumps({"title": "Clerk & Cook <1>", "n": list(range(50))})
+    shown = data.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    page = f'<html><head></head><body><pre style="x">{shown}</pre><div class="json-formatter-container"></div></body></html>'
+    assert door.as_sent(page.encode()) == ("application/json", data.encode())
+    assert door.as_sent(HTML) == ("text/html", HTML)
+
+
+def test_employers_on_one_server_share_a_queue():
+    clock = Clock()
+    pace = Pace(clock, clock.sleep)
+    for name in ("a", "b", "c"):
+        pace.wait(f"https://{name}.bamboohr.com/x")
+    assert clock.slept == [0.5, 0.5]
+    pace.wait("https://other.ca/")
+    assert len(clock.slept) == 2
+    assert server("https://a.wd3.myworkdayjobs.com/") != server("https://b.wd5.myworkdayjobs.com/")
+
+
+def test_after_too_many_requests_everyone_waits_and_goes_slower():
+    clock = Clock()
+    pace = Pace(clock, clock.sleep)
+    assert pace.too_many("https://a.bamboohr.com/", "30") == 30
+    assert pace.too_many("https://a.bamboohr.com/", "9999") == 120
+    pace.wait("https://b.bamboohr.com/")
+    pace.wait("https://b.bamboohr.com/")
+    assert clock.slept == [120, 2.0]
+
+
+def test_the_memory_survives_a_restart_and_a_broken_file(tmp_path):
+    now = [1_000_000_000.0]
+    path = tmp_path / "memory.json"
+    Memory(path, lambda: now[0]).browser_worked(URL)
+    assert Memory(path, lambda: now[0]).needs_browser(URL)
+    now[0] += TRY_AGAIN
+    assert not Memory(path, lambda: now[0]).needs_browser(URL)
+    path.write_text("not json")
+    assert not Memory(path).needs_browser(URL)
+
+
+def test_the_comparison_judges_fairly():
+    full, half = {"a": True, "b": True}, {"a": True}
+    assert compare.verdict(full, half)[0] == "OK"
+    assert compare.verdict(half, full)[0] == "FEWER"
+    assert compare.verdict({}, full)[0] == "FAILED"
+    assert compare.verdict({}, {})[0] == "OK"
+    assert compare.verdict({"a": False, "b": True}, full)[0] == "NO TEXT"
+    assert compare.verdict(full, None)[0] == "?"
+    assert len(set(compare.EMPLOYERS)) == 50
+
+
+def test_known_addresses_come_from_the_list_of_employers():
+    found = set(compare.addresses({"url": "https://a.ca/x", "host": "b.wd3.myworkdayjobs.com", "note": "see https://no.ca now"}))
+    assert found == {"https://a.ca/x", "https://b.wd3.myworkdayjobs.com/"}

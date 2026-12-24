@@ -1,6 +1,7 @@
 @echo off
 rem setup                build or update the scraper
 rem check                test the protections and read five real job sites
+rem compare              read 50 employers and compare with Job Finder's jobs of today
 rem read "ADDRESS"       read one page (keep the quotes)
 setlocal
 docker info >nul 2>&1

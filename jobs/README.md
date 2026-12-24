@@ -3,7 +3,7 @@
 Our own part of this fork of [Scrapling](https://github.com/D4Vinci/Scrapling). It reads employers' official job sites for
 [Job Finder](https://github.com/jologuevarra555-hue/Job-board). The plan is in that repository: `docs/SCRAPER_PLAN.md`.
 
-**Now at step 2:** it reads one page at a time, behind a safety wall. It does not collect jobs yet.
+**Now at step 3:** Job Finder's own readers can read through it, behind the safety wall. It does not collect jobs by itself yet.
 
 ## Set it up on Windows
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Wait until it says "Engine running".
@@ -22,12 +22,25 @@ scraper read "https://careers.winnipeg.ca/"
 
 The text is saved in `jobs\output`.
 
+To read 50 employers from the beginning and hold the result against what Job Finder has today:
+
+```
+scraper compare
+```
+
+The table at the end is also saved as `jobs\output\compare.txt`. Nothing changes in Job Finder.
+
 ## How a page is read
 1. A plain download that looks like Chrome.
 2. If that is refused or nearly empty: a hidden browser.
 3. If the site shows a Cloudflare check: a hidden browser that solves it.
 
 It stops at once when an address is not safe, the security certificate is broken, the page is gone, or the site says "too many requests".
+
+Job Finder's readers come in through `door.py`, which works the same way but gives back exactly what the site sent. It also:
+- gives all employers on one server one queue, and goes slower after "too many requests" (`pace.py`);
+- remembers which sites need the browser, for a week (`memory.py`, saved as `output\memory.json`);
+- stops a site that sends visitors to an address that is no employer or hiring system we know, and lists it under "STOPPED FOR SAFETY" (`report.py`).
 
 ## What protects the computer
 | Protection | Where |
@@ -51,4 +64,5 @@ No list knows every dangerous site, so still use it only for employers' official
 - This repository is public: no passwords, keys, proxy logins or personal details.
 - Tests: `pip install -e ".[rag]" pytest pyyaml`, then `python -m pytest jobs/tests`.
 - `seccomp.json` is [Playwright's profile](https://github.com/microsoft/playwright/blob/main/utils/docker/seccomp_profile.json) (Apache 2.0), unchanged.
+- The box holds one exact version of Job Finder's readers: `JOB_FINDER_VERSION` in `Dockerfile`. Its side of the switch is `pipeline/own_scraper.py`.
 - New package versions: run the command at the top of `requirements.txt`, look at what changed, test, then save.

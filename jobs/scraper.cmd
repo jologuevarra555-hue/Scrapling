@@ -1,0 +1,16 @@
+@echo off
+rem setup                build or update the scraper
+rem check                read five real job sites
+rem read "ADDRESS"       read one page (keep the quotes)
+setlocal
+docker info >nul 2>&1
+if errorlevel 1 (
+  echo Docker is not running. Start Docker Desktop, wait until it says "Engine running", then try again.
+  exit /b 1
+)
+if not exist "%~dp0output" mkdir "%~dp0output"
+if /i "%~1"=="setup" (
+  docker compose -f "%~dp0compose.yaml" build --pull
+  exit /b
+)
+docker compose -f "%~dp0compose.yaml" run --rm scraper %*

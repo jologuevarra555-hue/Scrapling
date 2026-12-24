@@ -1,0 +1,5 @@
+*
+!scrapling
+!jobs
+jobs/output
+**/__pycache__

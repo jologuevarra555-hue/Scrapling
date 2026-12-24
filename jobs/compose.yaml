@@ -1,0 +1,22 @@
+name: job-scraper
+services:
+  scraper:
+    build:
+      context: ..
+      dockerfile: jobs/Dockerfile
+    image: job-scraper
+    volumes:
+      - ./output:/output            # the only folder of the computer it can see
+    read_only: true                 # it cannot change its own program
+    tmpfs:
+      - /tmp:mode=1777,size=1g      # scratch space, gone when it stops
+    cap_drop: [ALL]
+    cap_add: [SYS_CHROOT]           # Chrome's sandbox locks its pages in with it; the scraper itself does not get it
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./seccomp.json      # lets Chrome use its own sandbox (Playwright's profile)
+    init: true
+    shm_size: 1g
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 512

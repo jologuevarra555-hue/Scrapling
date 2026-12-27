@@ -84,7 +84,12 @@ def main(names=None) -> int:
     door.know(addresses(every))
     door.know(["https://raw.githubusercontent.com/"])
     names = names or EMPLOYERS
-    chosen = [s for s in every if s["id"] in names and s.get("enabled", True)]
+    # Some employers are read a few pages per run and fill in over several runs. Here everything is read at once.
+    chosen = [
+        {k: v for k, v in s.items() if k != "max_pages_per_run"}
+        for s in every
+        if s["id"] in names and s.get("enabled", True)
+    ]
     print(
         f"Reading {len(chosen)} employers from the beginning. This takes a while; leave the window open.\n", flush=True
     )

@@ -192,7 +192,7 @@ def test_the_box_keeps_its_locks():
     setup = yaml.safe_load((Path(__file__).parents[1] / "compose.yaml").read_text())
     scraper, wall = setup["services"]["scraper"], setup["services"]["gateway"]
     assert scraper["networks"] == ["inside"] and setup["networks"]["inside"]["internal"] is True
-    assert scraper["environment"]["JOBS_GATEWAY"] and scraper["volumes"] == ["./output:/output"]
+    assert scraper["environment"]["JOBS_GATEWAY"] and scraper["volumes"] == ["./output:/output", "work:/work"]  # one folder of the computer, and a volume inside Docker
     assert wall["dns"] == ["1.1.1.2", "1.0.0.2"] and "volumes" not in wall
     for service in (scraper, wall):
         assert service["read_only"] is True and service["cap_drop"] == ["ALL"] and "ports" not in service

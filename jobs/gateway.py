@@ -15,6 +15,9 @@ from .safety import Unsafe, check_port, public_ips
 
 PORT = 3128
 MAX_BYTES = 100_000_000  # from one connection
+MORE_BYTES = {
+    "github.com": 1_000_000_000
+}  # Job Finder's saved jobs come from there in one go (100 MB in December 2026)
 QUIET = 120  # seconds without any data before a connection is closed
 CONNECT_TIMEOUT = 10
 
@@ -89,7 +92,10 @@ async def serve(reader, writer) -> None:
             writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
         else:
             remote.write(plain_request(method, target, version, lines))
-        both = [asyncio.create_task(pipe(reader, remote)), asyncio.create_task(pipe(far_reader, writer, MAX_BYTES))]
+        both = [
+            asyncio.create_task(pipe(reader, remote)),
+            asyncio.create_task(pipe(far_reader, writer, MORE_BYTES.get(host.lower(), MAX_BYTES))),
+        ]
         try:
             await asyncio.wait(both, return_when=asyncio.FIRST_COMPLETED)
         finally:

@@ -50,7 +50,6 @@ def site(monkeypatch):
     monkeypatch.setattr(door, "pace", Pace(s.clock, s.clock.sleep))
     monkeypatch.setattr(door, "memory", Memory())
     monkeypatch.setattr(door, "report", Report())
-    monkeypatch.setattr(door, "known", set())
     monkeypatch.setattr(door, "_broken", {})
     return s
 
@@ -118,10 +117,14 @@ def test_a_broken_certificate_stops_the_site_and_is_reported(site):
     assert site.asked == ["download"] and "STOPPED FOR SAFETY" in door.report.text()
 
 
-def test_a_site_that_sends_us_to_a_strange_address_is_stopped(site):
-    door.know([URL, "https://acme.bamboohr.com/careers"])
+def test_where_a_site_sends_us_is_checked_too(site, monkeypatch):
+    def check(url):
+        if "strange" in url:
+            raise Refused("stopped for safety")
+
+    monkeypatch.setattr(door, "_check", check)
     site.downloads = [(200, HTML, "https://strange.example.net/"), (200, HTML, "https://acme.bamboohr.com/careers")]
-    with pytest.raises(Refused, match="strange|example.net"):
+    with pytest.raises(Refused, match="safety"):
         door.fetch(URL)
     assert door.fetch(URL).how == "download"
 
@@ -195,6 +198,15 @@ def test_the_comparison_judges_fairly():
     assert len(set(compare.EMPLOYERS)) == 50
 
 
-def test_known_addresses_come_from_the_list_of_employers():
-    found = set(compare.addresses({"url": "https://a.ca/x", "host": "b.wd3.myworkdayjobs.com", "note": "see https://no.ca now"}))
-    assert found == {"https://a.ca/x", "https://b.wd3.myworkdayjobs.com/"}
+def test_a_slowed_server_gets_faster_again_after_many_good_answers():
+    clock = Clock()
+    pace = Pace(clock, clock.sleep)
+    pace.too_many("https://a.bamboohr.com/", "1")
+    pace.too_many("https://a.bamboohr.com/", "1")
+    assert pace.gap["bamboohr.com"] == 2.0
+    for _ in range(39):
+        pace.fine("https://b.bamboohr.com/")
+    assert pace.gap["bamboohr.com"] == 2.0
+    for _ in range(400):
+        pace.fine("https://b.bamboohr.com/")
+    assert pace.gap["bamboohr.com"] == 0.5

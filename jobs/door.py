@@ -29,7 +29,6 @@ GONE = (404, 410)
 pace = Pace()
 memory = Memory(Path(os.environ["JOBS_OUTPUT"]) / "memory.json" if os.environ.get("JOBS_OUTPUT") else None)
 report = Report()
-known: set = set()  # servers a site may send us on to: employers' own and the hiring systems (see know)
 _browser = threading.Lock()  # one browser at a time
 _broken: dict = {}
 
@@ -50,8 +49,9 @@ class Got:
     how: str
 
 
-def know(addresses) -> None:
-    known.update(server(a) for a in addresses)
+def fresh_start() -> None:
+    """Sites whose pages the browser could not open get another chance."""
+    _broken.clear()
 
 
 def _stop(url: str, reason: str):
@@ -69,14 +69,11 @@ def _check(url: str) -> None:
         _stop(url, str(e))
 
 
-def _check_move(url: str, final: str, expect) -> None:
-    """A site that sends us to an address nobody knows is stopped. A PDF may lie on a file server: it is only read as text."""
-    if final == url:
-        return
+def _check_move(url: str, final: str) -> None:
+    """Where a site sent us must be a safe address too. Whether it still belongs to the employer is for Job Finder to say: it
+    knows each employer's addresses (its pipeline/site_check.py), and refuses the page when it does not."""
     if server(final) != server(url):
         _check(final)
-        if known and server(final) not in known and expect != "pdf":
-            _stop(url, f"it sends visitors to {server(final)}, which is not an employer or hiring system we know")
 
 
 def session():
@@ -179,7 +176,7 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                     pace.sleep(backoff * (attempt + 1))
                     continue
                 break
-            _check_move(url, got.final_url, expect)
+            _check_move(url, got.final_url)
             problem, status = f"HTTP {got.status}", got.status
             page = got.body[:200_000].decode("utf-8", errors="replace")
             cloudflare = bool(reader.CLOUDFLARE.search(page))
@@ -200,6 +197,7 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                 continue
             if got.status >= 400:
                 break
+            pace.fine(url)
             if browser:
                 memory.download_worked(url)
             return _give(url, got, expect, max_bytes)
@@ -218,7 +216,7 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                 _raise_when_unsafe(url, e)
                 tried.append(f"{how}: {_reason(e)}")
                 continue
-            _check_move(url, got.final_url, expect)
+            _check_move(url, got.final_url)
             page = got.body[:200_000].decode("utf-8", errors="replace")
             cloudflare = cloudflare or bool(reader.CLOUDFLARE.search(page))
             if got.status in GONE:
@@ -247,7 +245,7 @@ def render(url: str, *, selector=None, max_bytes=15_000_000) -> Got:
         _raise_when_unsafe(url, e)
         report.failed(url, _reason(e))
         raise Refused(f"{url}: the browser could not load it ({_reason(e)})") from e
-    _check_move(url, got.final_url, None)
+    _check_move(url, got.final_url)
     if got.status >= 400:
         report.failed(url, f"HTTP {got.status}")
         raise Refused(f"{url}: HTTP {got.status}", got.status)

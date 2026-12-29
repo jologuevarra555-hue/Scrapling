@@ -3,7 +3,7 @@
 Our own part of this fork of [Scrapling](https://github.com/D4Vinci/Scrapling). It reads employers' official job sites for
 [Job Finder](https://github.com/jologuevarra555-hue/Job-board). The plan is in that repository: `docs/SCRAPER_PLAN.md`.
 
-**Now at step 3:** Job Finder's own readers can read through it, behind the safety wall. It does not collect jobs by itself yet.
+**Now at step 5, first half:** a practice run reads every employer, exactly as the real collection will, but publishes nothing.
 
 ## Set it up on Windows
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Wait until it says "Engine running".
@@ -30,6 +30,13 @@ scraper compare
 
 The table at the end is also saved as `jobs\output\compare.txt`. Nothing changes in Job Finder.
 
+```
+scraper practice
+```
+reads all employers (more than 3,400) once and publishes nothing. It takes hours. It starts from the jobs Job Finder has saved, about 100 MB to
+download and 1 GB inside Docker. Stop it with Ctrl+C; the same command goes on where it was, also after a restart of the computer. When it is
+finished, the same command begins a new run. The report is `jobs\output\practice.txt`. Do not run `scraper setup` while it is going.
+
 ## How a page is read
 1. A plain download that looks like Chrome.
 2. If that is refused or nearly empty: a hidden browser.
@@ -51,7 +58,7 @@ Job Finder's readers come in through `door.py`, which works the same way but giv
 | The scraper and its browser have no internet of their own. Everything goes through a small gateway that checks each connection, also those a page makes by itself | `gateway.py`, `compose.yaml` |
 | Addresses inside the home network are refused (Scrapling allows them) | `safety.py`, `__init__.py` |
 | Known dangerous sites are refused: names are looked up with Cloudflare's free malware-blocking service (1.1.1.2) | `compose.yaml`, `safety.py` |
-| Only the ordinary web ports, and at most 100 MB per connection | `gateway.py` |
+| Only the ordinary web ports, and at most 100 MB per connection (1 GB from github.com, for Job Finder's saved jobs) | `gateway.py` |
 | Downloads are refused; only the text of a page is saved | `reader.py`, `__main__.py` |
 | Every package has an exact version and fingerprint | `requirements.txt` |
 

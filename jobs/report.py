@@ -29,6 +29,11 @@ class Report:
             if line not in self.warnings:
                 self.warnings.append(line)
 
+    def pages(self) -> dict:
+        """{"download": 801, "browser": 10, ...}"""
+        with self.lock:
+            return dict(sum(self.ways.values(), Counter()))
+
     def text(self) -> str:
         with self.lock:
             total = sum(self.ways.values(), Counter())

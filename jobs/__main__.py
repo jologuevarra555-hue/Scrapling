@@ -1,6 +1,7 @@
 """python -m jobs read ADDRESS     read one page and save it in the output folder
 python -m jobs check            test the protections and read five real job sites
-python -m jobs compare          read 50 employers and hold the result against Job Finder's jobs of today"""
+python -m jobs compare          read 50 employers and hold the result against Job Finder's jobs of today
+python -m jobs practice         read every employer once, as the real collection will, without publishing anything"""
 
 import argparse
 import logging
@@ -131,6 +132,7 @@ def main(argv=None) -> int:
     commands.add_parser("check", help="test the protections and read five real job sites")
     some = commands.add_parser("compare", help="read 50 employers and compare with Job Finder's jobs of today")
     some.add_argument("employers", nargs="*", help="only these (their id in Job Finder's sources.json)")
+    commands.add_parser("practice", help="read every employer once without publishing anything (takes hours)")
     args = parser.parse_args(argv)
     import scrapling.core.utils  # noqa: F401  (it sets up its own log first)
 
@@ -139,6 +141,10 @@ def main(argv=None) -> int:
         from .compare import main as compare
 
         return compare(args.employers)
+    if args.command == "practice":
+        from .practice import main as practice
+
+        return practice()
     return read_one(args.address) if args.command == "read" else check()
 
 

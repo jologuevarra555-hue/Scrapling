@@ -9,12 +9,18 @@ this gives back exactly what the site sent: a page, data or a PDF. The reader of
 Everything raises Refused with a plain reason when a page is not read."""
 
 import html
+import json
 import os
 import re
 import threading
 import time
+import zlib
 from dataclasses import dataclass
+from http.cookiejar import CookieJar
 from pathlib import Path
+from urllib import request
+from urllib.error import HTTPError
+from urllib.parse import quote
 
 from . import reader
 from .memory import Memory
@@ -31,6 +37,9 @@ memory = Memory(Path(os.environ["JOBS_OUTPUT"]) / "memory.json" if os.environ.ge
 report = Report()
 _browser = threading.Lock()  # one browser at a time
 _broken: dict = {}
+AGENT = "job-pipeline/0.1"  # the plain way: a simple program that says what it is
+_way = {"plain": False}
+MOST = 50_000_000  # bytes; each reader has its own, lower limit
 
 
 class Refused(Exception):
@@ -49,9 +58,11 @@ class Got:
     how: str
 
 
-def fresh_start() -> None:
-    """Sites whose pages the browser could not open get another chance."""
+def second_try() -> None:
+    """For employers that failed: the browser gets another chance, and downloads no longer look like Chrome. Some sites give a
+    browser an empty page that its scripts fill in, and a simple program the whole list (Dropbox)."""
     _broken.clear()
+    _way["plain"] = True
 
 
 def _stop(url: str, reason: str):
@@ -77,13 +88,45 @@ def _check_move(url: str, final: str) -> None:
 
 
 def session():
+    if _way["plain"]:
+        return _opener(request.HTTPCookieProcessor(CookieJar()))
     from scrapling.fetchers import FetcherSession
 
     way_out = {"proxy": GATEWAY, "follow_redirects": True} if GATEWAY else {"follow_redirects": "safe"}
     return FetcherSession(impersonate="chrome", timeout=reader.TIMEOUT, retries=1, verify=True, **way_out).__enter__()
 
 
+def _opener(*handlers):
+    """Python's own downloader, through the gateway. It checks certificates; the gateway checks where a redirect goes."""
+    way_out = [request.ProxyHandler({"http": GATEWAY, "https": GATEWAY})] if GATEWAY else []
+    return request.build_opener(*way_out, *handlers)
+
+
+def _plain(url: str, payload, visit):
+    data, headers = None, {"User-Agent": AGENT, "Accept": "*/*"}
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers |= {"Accept": "application/json", "Content-Type": "application/json"}
+    asked = request.Request(quote(url, safe="%/:=&?~#+!$,;'@()*[]"), data=data, headers=headers)
+    try:
+        answer = (visit or _opener()).open(asked, timeout=reader.TIMEOUT)
+    except HTTPError as e:  # an answer too: 404, 429, ...
+        answer = e
+    with answer:
+        body = answer.read(MOST + 1)
+        kind = answer.headers.get_content_type() if answer.headers.get("content-type") else "application/octet-stream"
+        packed = (answer.headers.get("content-encoding") or "").lower()
+        if packed in ("gzip", "x-gzip"):  # not asked for, but some send it anyway
+            unpack = zlib.decompressobj(31)
+            body = unpack.decompress(body, MOST + 1)
+        return Got(url, answer.geturl() or url, answer.status, kind, body, "download"), answer.headers.get(
+            "retry-after"
+        )
+
+
 def _download(url: str, expect, payload, visit):
+    if _way["plain"]:
+        return _plain(url, payload, visit)
     from scrapling.fetchers import Fetcher
 
     # A page is asked for as a visitor's browser does. For data "anything" is the honest answer to what we accept: some
@@ -96,7 +139,15 @@ def _download(url: str, expect, payload, visit):
     else:
         way_out = {"proxy": GATEWAY, "follow_redirects": True} if GATEWAY else {"follow_redirects": "safe"}
         ask = Fetcher.get if payload is None else Fetcher.post
-        page = ask(url, impersonate="chrome", timeout=reader.TIMEOUT, retries=1, verify=True, **way_out, **extra)
+        page = ask(
+            url,
+            impersonate="chrome",
+            timeout=reader.TIMEOUT,
+            retries=1,
+            verify=True,
+            **way_out,
+            **extra,
+        )
     headers = {str(k).lower(): str(v) for k, v in dict(page.headers or {}).items()}
     kind = headers.get("content-type", "").split(";")[0].strip().lower() or "application/octet-stream"
     body = page.body if isinstance(page.body, bytes) else str(page.body).encode("utf-8")
@@ -178,8 +229,8 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                 break
             _check_move(url, got.final_url)
             problem, status = f"HTTP {got.status}", got.status
-            page = got.body[:200_000].decode("utf-8", errors="replace")
-            cloudflare = bool(reader.CLOUDFLARE.search(page))
+            page = got.body.decode("utf-8", errors="replace")
+            cloudflare = bool(reader.CLOUDFLARE.search(page[:200_000]))
             if got.status in GONE:
                 report.failed(url, problem)
                 raise Refused(f"{url}: {problem}", got.status)
@@ -189,7 +240,7 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                     continue
                 report.failed(url, problem)  # a matter of speed: another way in would only make it worse
                 raise Refused(f"{url}: {problem}", 429)
-            if "html" in got.content_type and reader.ROBOT_CHECK.search(page):
+            if "html" in got.content_type and reader.robot_check(page):
                 problem, status = "a robot check", got.status if got.status >= 400 else 403
                 break
             if got.status in LATER and attempt < retries:
@@ -217,14 +268,14 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                 tried.append(f"{how}: {_reason(e)}")
                 continue
             _check_move(url, got.final_url)
-            page = got.body[:200_000].decode("utf-8", errors="replace")
-            cloudflare = cloudflare or bool(reader.CLOUDFLARE.search(page))
+            page = got.body.decode("utf-8", errors="replace")
+            cloudflare = cloudflare or bool(reader.CLOUDFLARE.search(page[:200_000]))
             if got.status in GONE:
                 report.failed(url, f"HTTP {got.status}")
                 raise Refused(f"{url}: HTTP {got.status}", got.status)
-            if got.status >= 400 or reader.ROBOT_CHECK.search(page):
+            if got.status >= 400 or reader.robot_check(page):
                 status = got.status if got.status >= 400 else 403
-                tried.append(f"{how}: {'a robot check' if reader.ROBOT_CHECK.search(page) else f'HTTP {got.status}'}")
+                tried.append(f"{how}: {'a robot check' if reader.robot_check(page) else f'HTTP {got.status}'}")
                 continue
             _broken[host] = 0
             memory.browser_worked(url)

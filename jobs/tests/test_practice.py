@@ -69,6 +69,10 @@ def test_the_report_names_what_needs_a_look(progress):
     progress.add("a", dict(row, before=10))
     progress.add("b", dict(row, good=False, status="fetch_failed", message="HTTP 403"))
     text = report(progress, EMPLOYERS, {"b": "reported for viruses"})
+    assert "Failed:            1" in text
+    progress.add("b", dict(row, good=False, status="no_postings_found", message="No jobs"))
+    again = report(progress, EMPLOYERS, {})
+    assert "Failed:            0" in again and "EMPTY LIST TODAY" in again
     assert "Employers read:    1 of 3" in text and "b: [fetch_failed] HTTP 403" in text
     assert "a: 10 jobs before, 3 now" in text and "NOT REACHED:\n  c" in text
     assert "STOPPED FOR SAFETY:\n  b: reported for viruses" in text

@@ -125,7 +125,8 @@ def report(progress: Progress, employers: list, dangerous: dict) -> str:
     names = {s["id"]: s.get("company") or s["id"] for s in employers}
     done = {k: v for k, v in data["done"].items() if k in names}
     good = {k: v for k, v in done.items() if v["good"]}
-    bad = {k: v for k, v in done.items() if not v["good"]}
+    empty = {k: v for k, v in done.items() if not v["good"] and v["status"] == "no_postings_found"}
+    bad = {k: v for k, v in done.items() if not v["good"] and k not in empty}
     unread = [k for k in names if k not in done]
 
     def total(field):
@@ -135,6 +136,7 @@ def report(progress: Progress, employers: list, dangerous: dict) -> str:
         f"Practice run begun {data['started']} (UTC). Nothing was published.",
         "",
         f"Employers read:    {len(good)} of {len(names)}",
+        f"Empty list today:  {len(empty)}",
         f"Failed:            {len(bad)}",
         f"Not reached:       {len(unread)}",
         f"Jobs on the lists: {total('after')} (before: {total('before')})",
@@ -149,6 +151,9 @@ def report(progress: Progress, employers: list, dangerous: dict) -> str:
     if bad:
         lines += ["", "FAILED (their saved jobs are kept):"]
         lines += [f"  {k}: [{v['status']}] {' '.join(v['message'].split())[:260]}" for k, v in sorted(bad.items())]
+    if empty:
+        lines += ["", "EMPTY LIST TODAY (had jobs before; those are kept until the next look):"]
+        lines += [f"  {k}: {' '.join(v['message'].split())[:160]}" for k, v in sorted(empty.items())]
     short = {k: v for k, v in good.items() if v["before"] >= 4 and v["after"] < v["before"] / 2}
     if short:
         lines += ["", "MUCH SHORTER LISTS (closed, or missed?):"]
@@ -242,7 +247,7 @@ def main() -> int:
             break
         if turn:
             print(f"\nOnce more for {len(todo)} employers that were skipped or failed.\n", flush=True)
-            door.fresh_start()
+            door.second_try()
         (root / "sources.json").write_text(json.dumps({"sources": todo}), encoding="utf-8")
         rows, _, _ = cli.fetch_enabled(root, run=reader(run_source, root, progress), say=say)
         site_check.note(root, [(sid, outcome in ("success", "empty"), message) for sid, _, outcome, message in rows])

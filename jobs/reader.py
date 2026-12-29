@@ -25,13 +25,23 @@ SAFE_BROWSER = {
 }
 
 CLOUDFLARE = re.compile(r"cType: '|challenges\.cloudflare\.com/turnstile/v|<title>Just a moment", re.I)
+# Words only a robot check has. The page's title is the surest sign; "cType" is in Cloudflare's own check.
 ROBOT_CHECK = re.compile(
-    r"<title>(?:Just a moment|One moment, please|Attention Required!|Access denied|Pardon Our Interruption)"
-    r"|/\.well-known/sgcaptcha|cType: '|_Incapsula_Resource|geo\.captcha-delivery\.com",
+    r"<title>(?:Just a moment|One moment, please|Attention Required!|Access denied|Pardon Our Interruption|Client Challenge"
+    r"|Access to this page has been denied|Un instant|Vérification de sécurité)|cType: '",
     re.I,
 )
+# Names of protection companies. Their script is also on every ordinary page of a site they guard (Boehringer, Rexall), so
+# they mean a robot check only on a page with next to nothing on it.
+GUARD = re.compile(
+    r"/\.well-known/sgcaptcha|_Incapsula_Resource|captcha-delivery\.com|awsWafCookieDomainList|request is being verified",
+    re.I,
+)
+SMALL = 10_000  # characters of HTML
 CERTIFICATE = re.compile(r"certificate|ERR_CERT|ERR_SSL|SSL routines", re.I)
-REFUSED = re.compile(r"CONNECT\b.*\b403|\b403\b.*CONNECT", re.I)  # the gateway said no, usually after a redirect
+REFUSED = re.compile(
+    r"CONNECT\b.*\b403|Tunnel connection failed: 403|\b403\b.*CONNECT", re.I
+)  # the gateway said no, usually after a redirect
 
 
 class NotRead(Exception):
@@ -57,6 +67,11 @@ class Page:
     @property
     def nearly_empty(self) -> bool:
         return len(self.text) < LITTLE_TEXT
+
+
+def robot_check(page: str) -> bool:
+    """page: its HTML, whole."""
+    return bool(ROBOT_CHECK.search(page[:200_000]) or (len(page) < SMALL and GUARD.search(page)))
 
 
 def _download(url: str):
@@ -140,7 +155,7 @@ def read(url: str, *, ways=WAYS, check=check_address) -> Page:
         if page.status == 429:
             tried.append(f"{how}: HTTP 429")
             raise NotRead("the site says there were too many requests: wait before trying again", tried)
-        if ROBOT_CHECK.search(source):
+        if robot_check(source):
             tried.append(f"{how}: a robot check")
             continue
         if page.status >= 400:

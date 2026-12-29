@@ -186,3 +186,10 @@ def test_the_safe_settings_reach_chrome():
     given = session._browser_options | session._context_options
     assert {k: given[k] for k in reader.SAFE_BROWSER} == reader.SAFE_BROWSER
     assert "--no-sandbox" not in given["args"]
+
+
+def test_a_guarded_site_is_not_a_robot_check_until_the_page_is_nearly_empty():
+    guard = '<script src="/_Incapsula_Resource?SWJ=1"></script>'
+    assert not reader.robot_check(f"<title>Jobs</title>{guard}" + "<li>Water operator</li>" * 1000)
+    assert reader.robot_check(f"<html><head>{guard}</head><body></body></html>")
+    assert reader.robot_check("<title>Client Challenge</title>") and reader.robot_check("<title>Un instant...</title>")

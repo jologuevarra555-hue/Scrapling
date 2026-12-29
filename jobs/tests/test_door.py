@@ -1,4 +1,6 @@
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -210,3 +212,36 @@ def test_a_slowed_server_gets_faster_again_after_many_good_answers():
     for _ in range(400):
         pace.fine("https://b.bamboohr.com/")
     assert pace.gap["bamboohr.com"] == 0.5
+
+
+def test_the_second_try_asks_as_a_simple_program(monkeypatch):
+    seen = []
+
+    class Answers(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.headers["User-Agent"], self.headers.get("Cookie")))
+            self.send_response(404 if self.path == "/gone" else 200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Set-Cookie", "guest=1")
+            self.end_headers()
+            self.wfile.write(HTML)
+
+        do_POST = do_GET
+
+        def log_message(self, *_):
+            pass
+
+    web = HTTPServer(("127.0.0.1", 0), Answers)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    monkeypatch.setattr(door, "_way", {"plain": False})
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    door.second_try()
+    home = f"http://127.0.0.1:{web.server_port}"
+    try:
+        visit = door.session()
+        got, _ = door._download(f"{home}/a b", "html", None, visit)
+        assert (got.status, got.content_type, got.body) == (200, "text/html", HTML)
+        assert door._download(f"{home}/gone", None, {"page": 1}, visit)[0].status == 404
+    finally:
+        web.shutdown()
+    assert seen == [(door.AGENT, None), (door.AGENT, "guest=1")]

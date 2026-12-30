@@ -15,7 +15,7 @@ x-reader: &reader                   # a box that reads web pages
   networks: [inside]                # no way out except through the gateway
   environment:
     JOBS_GATEWAY: http://gateway:3128
-    JOBS_EVERY_HOURS: ${JOBS_EVERY_HOURS:-0}  # 0: round after round with ten minutes between; 3: a round every 3 hours
+    JOBS_EVERY_HOURS: ${JOBS_EVERY_HOURS:-3}  # a round every 3 hours; 0: always, with ten minutes between
     JF_PARALLEL: ${JF_PARALLEL:-8}  # employers at the same time; a server can take more
   volumes:
     - ./output:/output              # the only folder of the computer it can see

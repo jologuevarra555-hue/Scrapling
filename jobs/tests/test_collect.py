@@ -177,12 +177,13 @@ def test_rounds_follow_each_other_and_fall_back_to_the_readers_of_the_box(tmp_pa
     monkeypatch.setattr(collect, "WORK", tmp_path)
     monkeypatch.setattr(collect, "STATE", tmp_path / "collect.json")
     monkeypatch.setattr(collect, "newest", lambda: True)
+    monkeypatch.setattr(collect, "EVERY", 3 * 3600)
     monkeypatch.setattr(collect, "_round", lambda readers: asked.append(readers) or next(codes))
     monkeypatch.setenv("JOB_FINDER", "/in-the-box")
     with pytest.raises(Enough):
         collect.main(sleep)
     assert asked == [str(collect.LIVE), "/in-the-box", str(collect.LIVE)]
-    assert waits == [180, 10]  # three hours after a good round, ten minutes after a failed one
+    assert waits == [180, 10]  # as set, and ten minutes after a failed round
 
 
 def test_git_goes_through_the_gateway(tmp_path, monkeypatch):

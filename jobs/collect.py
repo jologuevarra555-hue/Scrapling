@@ -23,7 +23,9 @@ OUTBOX = WORK / "outbox"
 STATE = WORK / "collect.json"
 CODE = ("pipeline", "scripts", "sources.json")
 DATA = ("data/raw", "data/last_tried.json", "data/unsafe_sites.json", "data/delivery.json")
-EVERY = float(os.environ.get("JOBS_EVERY_HOURS", "3")) * 3600  # from the beginning of one round to the next
+EVERY = (
+    float(os.environ.get("JOBS_EVERY_HOURS") or "0") * 3600
+)  # from the beginning of one round to the next; 0: always, with only the short rest
 REST = 10 * 60  # at least this long between two rounds
 OLD_READERS = 3  # exit code of a round whose new readers do not start in this box
 

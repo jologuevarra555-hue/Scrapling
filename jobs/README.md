@@ -3,7 +3,7 @@
 Our own part of this fork of [Scrapling](https://github.com/D4Vinci/Scrapling). It reads employers' official job sites for
 [Job Finder](https://github.com/jologuevarra555-hue/Job-board). The plan is in that repository: `docs/SCRAPER_PLAN.md`.
 
-**Now at step 5:** it collects for real, every 3 hours, and leaves the jobs in the small project `job-inbox`, where Job Finder's workflow "Take in jobs" checks and publishes them.
+**Now at step 5:** it collects for real, round after round, and leaves the jobs in the small project `job-inbox`, where Job Finder's workflow "Take in jobs" checks and publishes them.
 
 ## Set it up on Windows
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Wait until it says "Engine running".
@@ -42,7 +42,7 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 
 | Command | What it does |
 |---|---|
-| `scraper start` | collects every 3 hours, also after a restart of the computer, as long as Docker runs |
+| `scraper start` | collects round after round with ten minutes between, also after a restart of the computer, as long as Docker runs |
 | `scraper stop` | stops; the next start goes on where it was |
 | `scraper status` | what it is doing, the last delivery, and whether it was sent |
 
@@ -50,7 +50,7 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 - The report of the round is `jobs\output\collect.txt`.
 - The box that reads web pages has no key. The key lies in the courier's box (`courier.py`), which opens no web page, and it opens `job-inbox` only.
 - Nothing is lost while GitHub or the computer is off: what was read stays here until GitHub took it in.
-- On a stronger computer or a server, set `JF_PARALLEL` (employers at the same time), `JOBS_CPUS` and `JOBS_MEMORY` in a file `.env` next to `compose.yaml`.
+- On a stronger computer or a server, set `JOBS_EVERY_HOURS` (3: a round every 3 hours; 0: always), `JF_PARALLEL` (employers at the same time), `JOBS_CPUS` and `JOBS_MEMORY` in a file `.env` next to `compose.yaml`.
 
 ## How a page is read
 1. A plain download that looks like Chrome.

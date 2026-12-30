@@ -45,6 +45,7 @@ def _write(path: Path, value: dict) -> None:
 def newest(live: Path = LIVE, project: str = finder.PROJECT) -> bool:
     """Brings the folder up to date. True when it begins afresh from the jobs on GitHub, False when a delivery still waits there."""
     git = lambda *args, **how: finder.git(live, *args, **how)  # noqa: E731
+    finder.through_gateway()
     first = not (live / ".git").exists() or not (live / "data" / "raw").exists()
     if first:
         shutil.rmtree(live, ignore_errors=True)
@@ -139,11 +140,13 @@ def main(sleep=time.sleep) -> int:
         try:
             if not going:
                 print("Getting the newest Job Finder...", flush=True)
+                _write(STATE, {"begun": begun, "getting": True})
                 if not newest():
                     print("GitHub has not taken in the last delivery yet. Going on with the jobs here.", flush=True)
         except (OSError, subprocess.SubprocessError) as e:
-            print(f"GitHub cannot be reached ({e}). Trying again in ten minutes.", flush=True)
-            sleep(REST)
+            print(f"GitHub cannot be reached ({e}). Trying again in two minutes.", flush=True)
+            _write(STATE, {"begun": begun, "problem": "GitHub cannot be reached. It tries again every two minutes."})
+            sleep(120)
             continue
         _write(STATE, {"begun": begun, "reading": True})
         code = _round(str(LIVE))
@@ -165,9 +168,13 @@ def status(now=None) -> int:
     state, sent, taken = _read(STATE), _read(OUTBOX / "delivery.json"), _read(WORK / "taken.json")
     now = now or time.time()
     if not state:
-        print("It has not collected yet. Start it with:  scraper start")
+        print("It has not collected yet. If you did not start it yet:  scraper start")
         return 0
-    if state.get("reading"):
+    if state.get("problem"):
+        print(f"PROBLEM: {state['problem']}")
+    elif state.get("getting"):
+        print("Getting the newest jobs from GitHub. The first time this takes some minutes.")
+    elif state.get("reading"):
         data = practice.Progress(WORK / "round.json").data
         print(f"Reading: {len(data.get('done', {}))} of {data.get('employers', '?')} employers done.")
     else:

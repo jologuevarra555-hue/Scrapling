@@ -183,3 +183,59 @@ def test_rounds_follow_each_other_and_fall_back_to_the_readers_of_the_box(tmp_pa
         collect.main(sleep)
     assert asked == [str(collect.LIVE), "/in-the-box", str(collect.LIVE)]
     assert waits == [180, 10]  # three hours after a good round, ten minutes after a failed one
+
+
+def test_git_goes_through_the_gateway(tmp_path, monkeypatch):
+    """In the box github.com has no address: only the gateway can reach it."""
+    asked = []
+
+    def gate(listener):
+        link, _ = listener.accept()
+        with link:
+            asked.append(link.recv(1000).split(b"\r\n")[0])
+            link.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+
+    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")  # restored after the test
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        threading.Thread(target=gate, args=(listener,), daemon=True).start()
+        monkeypatch.setattr(collect.finder, "GATEWAY", f"http://127.0.0.1:{listener.getsockname()[1]}")
+        with pytest.raises(subprocess.CalledProcessError):
+            collect.newest(tmp_path / "live")
+    assert asked == [b"CONNECT github.com:443 HTTP/1.1"]
+
+
+def test_a_long_download_is_not_cut_off_because_the_other_side_is_silent(monkeypatch):
+    import asyncio
+
+    from jobs import gateway
+
+    monkeypatch.setattr(gateway, "QUIET", 0.3)
+
+    async def far(reader, writer):
+        for _ in range(8):  # longer than QUIET in all, never silent for that long
+            writer.write(b"x")
+            await writer.drain()
+            await asyncio.sleep(0.1)
+        writer.close()
+
+    async def go():
+        site = await asyncio.start_server(far, "127.0.0.1", 0)
+        real = asyncio.open_connection
+
+        async def allowed(host, port):
+            return ["there"]
+
+        async def connect(ips, host, port):
+            return await real("127.0.0.1", site.sockets[0].getsockname()[1])
+
+        monkeypatch.setattr(gateway, "allowed", allowed)
+        monkeypatch.setattr(gateway, "connect", connect)
+        gate = await asyncio.start_server(gateway.serve, "127.0.0.1", 0)
+        reader, writer = await real("127.0.0.1", gate.sockets[0].getsockname()[1])
+        writer.write(b"CONNECT a.ca:443 HTTP/1.1\r\n\r\n")
+        got = await asyncio.wait_for(reader.read(), 10)
+        writer.close()
+        return got
+
+    assert asyncio.run(go()).endswith(b"x" * 8)

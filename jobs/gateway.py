@@ -9,6 +9,7 @@ It never looks inside https: certificates are still checked by the scraper and i
 import asyncio
 import json
 import socket
+import time
 from urllib.parse import parse_qs, urlsplit
 
 from .safety import Unsafe, check_port, public_ips
@@ -38,9 +39,19 @@ async def connect(ips: list, host: str, port: int):
     raise OSError(f"{host} does not answer") from error
 
 
-async def pipe(source, target, limit=None) -> None:
+async def pipe(source, target, last: list, limit=None) -> None:
+    """last: [when anything passed, in either direction]. During a long download the other direction is silent, and that is fine."""
     passed = 0
-    while data := await asyncio.wait_for(source.read(65_536), QUIET):
+    while True:
+        try:
+            data = await asyncio.wait_for(source.read(65_536), QUIET)
+        except asyncio.TimeoutError:
+            if time.monotonic() - last[0] < QUIET:
+                continue
+            raise
+        if not data:
+            return
+        last[0] = time.monotonic()
         passed += len(data)
         if limit and passed > limit:
             print("CUT OFF: too much data from one site", flush=True)
@@ -92,9 +103,10 @@ async def serve(reader, writer) -> None:
             writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
         else:
             remote.write(plain_request(method, target, version, lines))
+        last = [time.monotonic()]
         both = [
-            asyncio.create_task(pipe(reader, remote)),
-            asyncio.create_task(pipe(far_reader, writer, MORE_BYTES.get(host.lower(), MAX_BYTES))),
+            asyncio.create_task(pipe(reader, remote, last)),
+            asyncio.create_task(pipe(far_reader, writer, last, MORE_BYTES.get(host.lower(), MAX_BYTES))),
         ]
         try:
             await asyncio.wait(both, return_when=asyncio.FIRST_COMPLETED)

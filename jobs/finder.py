@@ -12,6 +12,12 @@ PROJECT = "https://github.com/jologuevarra555-hue/Job-board.git"
 JOB_FINDER = Path(os.environ.get("JOB_FINDER", "/job-finder"))
 
 
+def through_gateway() -> None:
+    """For git and the few downloads that readers make by themselves."""
+    if GATEWAY:
+        os.environ.update({k: GATEWAY for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")})
+
+
 def start(hours: float):
     """Returns Job Finder's cli module and its employers that are switched on, or None when Job Finder is not in the box.
     hours: no new employer is begun after this."""
@@ -21,8 +27,7 @@ def start(hours: float):
     os.environ["JOB_FINDER_SCRAPER"] = "1"
     os.environ.setdefault("JF_PARALLEL", "8")
     os.environ["JF_FETCH_BUDGET"] = str(int(hours * 3600))
-    if GATEWAY:  # the few downloads that readers make by themselves
-        os.environ.update({k: GATEWAY for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")})
+    through_gateway()
     if str(JOB_FINDER) not in sys.path:
         sys.path.insert(0, str(JOB_FINDER))
     from pipeline import cli, scrapling_fetch, site_check

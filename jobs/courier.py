@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -69,9 +70,16 @@ def send(outbox: Path, folder: Path, remote: str = REMOTE) -> str:
         raise ValueError("a newer delivery came in between")
     ssh = (
         f"ssh -i {KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes"
-        f" -o UserKnownHostsFile={Path(__file__).with_name('known_hosts')} -o 'ProxyCommand=python -m jobs.tunnel %h %p'"
+        f" -o UserKnownHostsFile={Path(__file__).with_name('known_hosts')} -o 'ProxyCommand={sys.executable} -m jobs.tunnel %h %p'"
     )
-    env = {**os.environ, "GIT_SSH_COMMAND": ssh, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+    here = str(Path(__file__).resolve().parents[1])  # git calls the tunnel from the parcel's folder
+    env = {
+        **os.environ,
+        "PYTHONPATH": here,
+        "GIT_SSH_COMMAND": ssh,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
     who = ["-c", f"user.name={OWNER}", "-c", f"user.email=316733398+{OWNER}@users.noreply.github.com"]
 
     def git(*args):

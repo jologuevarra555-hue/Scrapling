@@ -2,7 +2,8 @@
 python -m jobs check            test the protections and read five real job sites
 python -m jobs compare          read 50 employers and hold the result against Job Finder's jobs of today
 python -m jobs practice         read every employer once, as the real collection will, without publishing anything
-python -m jobs collect          the real collection, round after round (collect.py; courier.py brings it to GitHub)"""
+python -m jobs collect          the real collection, round after round (collect.py; courier.py brings it to GitHub)
+python -m jobs discover         find the job sites of employers that are not collected yet (discover.py)"""
 
 import argparse
 import logging
@@ -136,6 +137,8 @@ def main(argv=None) -> int:
     commands.add_parser("practice", help="read every employer once without publishing anything (takes hours)")
     commands.add_parser("collect", help="the real collection, round after round (scraper start)")
     commands.add_parser("round", help="one round of it (used by collect)")
+    commands.add_parser("discover", help="find the job sites of new employers (used by scraper start)")
+    commands.add_parser("turn", help="one turn of it (used by discover)")
     commands.add_parser("status", help="how the collection is doing")
     commands.add_parser("key", help="make and show the key for GitHub")
     commands.add_parser("courier", help="bring the jobs to GitHub (used by scraper start)")
@@ -155,6 +158,10 @@ def main(argv=None) -> int:
         from . import collect
 
         return {"collect": collect.main, "round": collect.one_round, "status": collect.status}[args.command]()
+    if args.command in ("discover", "turn"):
+        from . import discover
+
+        return discover.main() if args.command == "discover" else discover.one_turn()
     if args.command == "practice":
         from .practice import main as practice
 

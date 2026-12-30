@@ -4,7 +4,7 @@ rem check                test the protections and read five real job sites
 rem compare              read 50 employers and compare with Job Finder's jobs of today
 rem practice             read every employer once without publishing anything (hours; type it again to go on after a stop)
 rem key                  make the key that lets it send jobs to GitHub (once)
-rem start                collect for real, every 3 hours, also after a restart of the computer
+rem start                collect for real, every 3 hours, and look for new employers; also after a restart of the computer
 rem stop                 stop collecting
 rem status               how it is going
 rem read "ADDRESS"       read one page (keep the quotes)
@@ -25,11 +25,11 @@ if /i "%~1"=="key" (
   exit /b
 )
 if /i "%~1"=="start" (
-  docker compose -f "%~dp0compose.yaml" up -d collector courier
+  docker compose -f "%~dp0compose.yaml" up -d collector searcher courier
   exit /b
 )
 if /i "%~1"=="stop" (
-  docker compose -f "%~dp0compose.yaml" stop collector courier
+  docker compose -f "%~dp0compose.yaml" stop collector searcher courier
   exit /b
 )
 if /i "%~1"=="status" (

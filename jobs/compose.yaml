@@ -40,6 +40,15 @@ services:
     command: [collect]
     restart: unless-stopped
 
+  searcher:                         # finds the job sites of employers that are not collected yet (discover.py)
+    <<: *reader
+    pull_policy: never
+    command: [discover]
+    restart: unless-stopped
+    cpus: ${JOBS_SEARCH_CPUS:-2}
+    cpu_shares: 256                 # the collection goes first when the computer is busy
+    mem_limit: ${JOBS_SEARCH_MEMORY:-3g}
+
   courier:                          # brings the jobs to GitHub (courier.py). It has the key, so it opens no web page.
     <<: *locked
     pull_policy: never

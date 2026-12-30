@@ -196,4 +196,7 @@ def status(now=None) -> int:
         print(f"Last delivery: {sent['made']} (UTC), {files} files, {sent.get('failed', 0)} employers failed.")
     if taken.get("id"):
         print(f"Last one GitHub took in, as seen when this round began: {taken.get('made', taken['id'])}.")
+    from . import discover
+
+    discover.status()
     return 0

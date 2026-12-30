@@ -3,7 +3,7 @@
 Our own part of this fork of [Scrapling](https://github.com/D4Vinci/Scrapling). It reads employers' official job sites for
 [Job Finder](https://github.com/jologuevarra555-hue/Job-board). The plan is in that repository: `docs/SCRAPER_PLAN.md`.
 
-**Now at step 5:** it collects for real, every 3 hours, and leaves the jobs in the small project `job-inbox`, where Job Finder's workflow "Take in jobs" checks and publishes them.
+**Now at steps 4 and 5:** it looks for the job sites of employers that are not on the list yet, and it collects for real, every 3 hours, and leaves the jobs in the small project `job-inbox`, where Job Finder's workflow "Take in jobs" checks and publishes them.
 
 ## Set it up on Windows
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. Wait until it says "Engine running".
@@ -42,7 +42,7 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 
 | Command | What it does |
 |---|---|
-| `scraper start` | collects every 3 hours, also after a restart of the computer, as long as Docker runs |
+| `scraper start` | collects every 3 hours and looks for new employers, also after a restart of the computer, as long as Docker runs |
 | `scraper stop` | stops; the next start goes on where it was |
 | `scraper status` | what it is doing, the last delivery, and whether it was sent |
 
@@ -51,6 +51,15 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 - The box that reads web pages has no key. The key lies in the courier's box (`courier.py`), which opens no web page, and it opens `job-inbox` only.
 - Nothing is lost while GitHub or the computer is off: what was read stays here until GitHub took it in.
 - On a stronger computer or a server, set `JOBS_EVERY_HOURS` (3: a round every 3 hours; 0: always), `JF_PARALLEL` (employers at the same time), `JOBS_CPUS` and `JOBS_MEMORY` in a file `.env` next to `compose.yaml`.
+
+## Finding new employers
+`scraper start` also starts a third box, the searcher (`discover.py`). It works through every employer on Job Finder's lists that is not collected yet:
+official website, careers page, hiring system, settings, and a trial that reads its jobs exactly as the collection would. The work itself is Job
+Finder's `scripts/look_up.py`, fetched new every 3 hours.
+- It remembers where it was. An employer with nothing open is looked at again every week, one without a careers page every month.
+- It gives way to the collection when the computer is busy. `JOBS_SEARCH_CPUS` (2) and `JOBS_SEARCH_MEMORY` (3g) in `.env` change what it may use.
+- Nothing is switched on here. The courier brings the list to `job-inbox` (branch `found`) every hour; Job Finder's `scripts/add_found.py` checks it and adds the employers.
+- `scraper status` shows how many were looked at.
 
 ## How a page is read
 1. A plain download that looks like Chrome.

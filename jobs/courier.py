@@ -24,6 +24,7 @@ NAME = re.compile(
 )
 LARGEST = 95_000_000  # bytes; GitHub refuses files over 100 MB
 LOOK = 20  # seconds
+FOUND_EVERY = 3600
 
 
 def make_key() -> int:
@@ -55,19 +56,8 @@ def plain_file(top: Path, name: str) -> bytes:
     return body
 
 
-def send(outbox: Path, folder: Path, remote: str = REMOTE) -> str:
-    """Sends the whole outbox as one new version that replaces the last one. Returns its id."""
-    note = json.loads(plain_file(outbox, "delivery.json"))
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
-    for name in note["files"]:
-        if not NAME.fullmatch(name):
-            raise ValueError(f"unexpected file name: {name[:100]!r}")
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(plain_file(outbox, name))
-    (folder / "delivery.json").write_text(json.dumps(note), encoding="utf-8")
-    if json.loads(plain_file(outbox, "delivery.json"))["id"] != note["id"]:
-        raise ValueError("a newer delivery came in between")
+def _push(folder: Path, message: str, remote: str, branch: str) -> None:
+    """The folder as one new version that replaces everything on that branch."""
     ssh = (
         f"ssh -i {KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes"
         f" -o UserKnownHostsFile={Path(__file__).with_name('known_hosts')} -o 'ProxyCommand={sys.executable} -m jobs.tunnel %h %p'"
@@ -89,16 +79,46 @@ def send(outbox: Path, folder: Path, remote: str = REMOTE) -> str:
 
     git("init", "-q", "-b", "main", ".")
     git("add", "-A", ".")
-    git(*who, "commit", "-q", "-m", f"Jobs collected {note['made']}")
-    git("push", "-q", "--force", remote, "main:main")
+    git(*who, "commit", "-q", "-m", message)
+    git("push", "-q", "--force", remote, f"main:{branch}")
     shutil.rmtree(folder, ignore_errors=True)
+
+
+def send(outbox: Path, folder: Path, remote: str = REMOTE) -> str:
+    """Sends the whole outbox as one new version that replaces the last one. Returns its id."""
+    note = json.loads(plain_file(outbox, "delivery.json"))
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for name in note["files"]:
+        if not NAME.fullmatch(name):
+            raise ValueError(f"unexpected file name: {name[:100]!r}")
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(plain_file(outbox, name))
+    (folder / "delivery.json").write_text(json.dumps(note), encoding="utf-8")
+    if json.loads(plain_file(outbox, "delivery.json"))["id"] != note["id"]:
+        raise ValueError("a newer delivery came in between")
+    _push(folder, f"Jobs collected {note['made']}", remote, "main")
     return note["id"]
+
+
+def send_found(found: Path, folder: Path, last: str, remote: str = REMOTE) -> str:
+    """The new employers that were found (discover.py), on a branch of their own: they are no delivery of jobs. Returns when it was made."""
+    body = plain_file(found, "found.json")
+    made = str(json.loads(body)["made"])
+    if made == last:
+        return last
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (folder / "found.json").write_bytes(body)
+    _push(folder, f"New employers found {made[:25]}", remote, "found")
+    return made
 
 
 def main(sleep=time.sleep) -> int:
     if not KEY.exists():
         print("There is no key yet. Run:  scraper key", flush=True)
     done = POST / "sent.txt"
+    found, looked = POST / "found.txt", 0.0
     told = ""
     while True:
         try:
@@ -116,4 +136,14 @@ def main(sleep=time.sleep) -> int:
                     print(f"Not sent, trying again: {why}", flush=True)
                 told = why
                 sleep(100)
+        if KEY.exists() and (not looked or time.monotonic() - looked > FOUND_EVERY):
+            looked = time.monotonic()
+            try:
+                found.write_text(
+                    send_found(WORK / "found", POST / "found", found.read_text() if found.exists() else "")
+                )
+            except FileNotFoundError:
+                pass  # nothing found yet
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+                print(f"The new employers were not sent, trying again in an hour: {type(e).__name__}", flush=True)
         sleep(LOOK)

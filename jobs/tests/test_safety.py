@@ -191,13 +191,13 @@ def test_the_box_keeps_its_locks():
     yaml = pytest.importorskip("yaml")
     setup = yaml.safe_load((Path(__file__).parents[1] / "compose.yaml").read_text())
     boxes = setup["services"]
-    assert set(boxes) == {"scraper", "collector", "courier", "gateway"}
+    assert set(boxes) == {"scraper", "collector", "searcher", "courier", "gateway"}
     assert setup["networks"]["inside"]["internal"] is True
     for name, box in boxes.items():
         assert box["read_only"] is True and box["cap_drop"] == ["ALL"] and "ports" not in box
         assert "no-new-privileges:true" in box["security_opt"]
         assert box["networks"] == (["inside", "outside"] if name == "gateway" else ["inside"])
-    for name in ("scraper", "collector"):  # they read web pages: one folder of the computer, a volume inside Docker, and no key
+    for name in ("scraper", "collector", "searcher"):  # they read web pages: one folder of the computer, a volume inside Docker, and no key
         assert boxes[name]["environment"]["JOBS_GATEWAY"]
         assert boxes[name]["volumes"] == ["./output:/output", "work:/work"]
     assert boxes["courier"]["volumes"] == ["work:/work:ro", "key:/key", "post:/post"] and "cap_add" not in boxes["courier"]

@@ -18,7 +18,6 @@ from pathlib import Path
 from . import finder
 
 WORK = Path(os.environ.get("JOBS_WORK", "/work"))
-PROJECT = "https://github.com/jologuevarra555-hue/Job-board.git"
 HOURS = 20  # the longest one sitting may take
 TRIES = 2
 ROUNDS = 4  # employers skipped because their server was busy come back in the next round
@@ -72,7 +71,7 @@ class Progress:
 
 
 def _git(*args) -> None:
-    subprocess.run(["git", "-C", str(WORK / "jobs"), *args], check=True, timeout=1800)
+    finder.git(WORK / "jobs", *args)
 
 
 def saved_jobs_of_today() -> None:
@@ -82,7 +81,7 @@ def saved_jobs_of_today() -> None:
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(parents=True)
         _git("init", "-q", ".")
-        _git("remote", "add", "origin", PROJECT)
+        _git("remote", "add", "origin", finder.PROJECT)
         _git("sparse-checkout", "set", "--no-cone", "/data/raw/", "/data/last_tried.json")
     _git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", "main")
     _git("checkout", "-q", "-f", "--detach", "FETCH_HEAD")
@@ -120,7 +119,9 @@ def reader(run_source, root: Path, progress: Progress, clock=time.monotonic):
     return run
 
 
-def report(progress: Progress, employers: list, dangerous: dict) -> str:
+def report(
+    progress: Progress, employers: list, dangerous: dict, title="Practice run", end=" Nothing was published."
+) -> str:
     data = progress.data
     names = {s["id"]: s.get("company") or s["id"] for s in employers}
     done = {k: v for k, v in data["done"].items() if k in names}
@@ -133,7 +134,7 @@ def report(progress: Progress, employers: list, dangerous: dict) -> str:
         return sum(v[field] for v in done.values())
 
     lines = [
-        f"Practice run begun {data['started']} (UTC). Nothing was published.",
+        f"{title} begun {data['started']} (UTC).{end}",
         "",
         f"Employers read:    {len(good)} of {len(names)}",
         f"Empty list today:  {len(empty)}",
@@ -173,41 +174,14 @@ def _dangerous(root: Path) -> dict:
         return {}
 
 
-def main() -> int:
-    WORK.mkdir(parents=True, exist_ok=True)
-    progress = Progress(WORK / "practice.json")
-    lock = open(WORK / "lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        done, every = len(progress.data.get("done", {})), progress.data.get("employers", "?")
-        print(f"A practice run is already going, maybe in a window you closed: {done} of {every} employers done.")
-        return 1
-    ready = finder.start(HOURS)
-    if not ready:
-        return 1
-    cli, employers = ready
+def run_all(cli, employers: list, root: Path, progress: Progress, file: str, again: str, *wording) -> str:
+    """Reads every employer that is not done yet into root, and gives back the short report. file: where the whole one goes."""
     from pipeline import site_check
     from pipeline.run import run_source
 
     from . import door
 
-    root = WORK / "jobs"
-    if progress.going and (root / "data" / "raw").exists():
-        print(
-            f"Going on where it stopped: {len(progress.data['done'])} of {len(employers)} employers done.\n", flush=True
-        )
-    else:
-        print("Getting Job Finder's saved jobs of today (about 100 MB)...", flush=True)
-        try:
-            saved_jobs_of_today()
-        except (OSError, subprocess.SubprocessError) as e:
-            print(f"They could not be downloaded ({e}). Try again in a few minutes.")
-            return 1
-        progress.begin(len(employers))
-        print(f"Reading all {len(employers)} employers. Nothing is published.\n", flush=True)
-
-    output = Path(os.environ.get("JOBS_OUTPUT", "output")) / "practice.txt"
+    output = Path(os.environ.get("JOBS_OUTPUT", "output")) / file
     start, before = time.monotonic(), progress.data["seconds"]
     earlier_pages = dict(progress.data["pages"])
 
@@ -220,13 +194,13 @@ def main() -> int:
             data["pages"] = {k: earlier_pages.get(k, 0) + pages.get(k, 0) for k in {*earlier_pages, *pages}}
             data["warnings"] = sorted({*data["warnings"], *door.report.warnings})
             progress._write()
-            text = report(progress, employers, _dangerous(root))
+            text = report(progress, employers, _dangerous(root), *wording)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding="utf-8")
 
     def stop(*_):
         # Waiting for the readers to finish could take hours. Every file is saved in one step, so nothing is left half written.
-        print("\nStopped. The same command goes on from here:  scraper practice", flush=True)
+        print("\nStopped. This goes on from here:  " + again, flush=True)
         os._exit(130)
 
     signal.signal(signal.SIGINT, stop)
@@ -248,13 +222,49 @@ def main() -> int:
         if turn:
             print(f"\nOnce more for {len(todo)} employers that were skipped or failed.\n", flush=True)
             door.second_try()
-        (root / "sources.json").write_text(json.dumps({"sources": todo}), encoding="utf-8")
-        rows, _, _ = cli.fetch_enabled(root, run=reader(run_source, root, progress), say=say)
+        turn_root = finder.only(root, todo)
+        rows, _, _ = cli.fetch_enabled(turn_root, run=reader(run_source, root, progress), say=say)
         site_check.note(root, [(sid, outcome in ("success", "empty"), message) for sid, _, outcome, message in rows])
         note()
     progress.data["finished"] = True
     note()
     text = output.read_text(encoding="utf-8")
-    print("\n" + text.split("\n\nFAILED")[0].split("\n\nSLOWEST")[0])
+    return "\n" + text.split("\n\nFAILED")[0].split("\n\nSLOWEST")[0].split("\n\nEMPTY LIST")[0]
+
+
+def main() -> int:
+    WORK.mkdir(parents=True, exist_ok=True)
+    progress = Progress(WORK / "practice.json")
+    lock = open(WORK / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        done, every = len(progress.data.get("done", {})), progress.data.get("employers", "?")
+        print(
+            "Another run is already going, maybe in a window you closed, or the real collection (scraper stop ends that)."
+        )
+        if progress.going:
+            print(f"Practice run: {done} of {every} employers done.")
+        return 1
+    ready = finder.start(HOURS)
+    if not ready:
+        return 1
+    cli, employers = ready
+    root = WORK / "jobs"
+    if progress.going and (root / "data" / "raw").exists():
+        print(
+            f"Going on where it stopped: {len(progress.data['done'])} of {len(employers)} employers done.\n", flush=True
+        )
+    else:
+        print("Getting Job Finder's saved jobs of today (about 100 MB)...", flush=True)
+        try:
+            saved_jobs_of_today()
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"They could not be downloaded ({e}). Try again in a few minutes.")
+            return 1
+        progress.begin(len(employers))
+        print(f"Reading all {len(employers)} employers. Nothing is published.\n", flush=True)
+
+    print(run_all(cli, employers, root, progress, "practice.txt", "scraper practice"))
     print("\nThe whole report is practice.txt in the output folder.")
     return 0

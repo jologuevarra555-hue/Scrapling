@@ -190,13 +190,18 @@ def test_the_check_fails_when_a_protection_does_not_work(monkeypatch, capsys):
 def test_the_box_keeps_its_locks():
     yaml = pytest.importorskip("yaml")
     setup = yaml.safe_load((Path(__file__).parents[1] / "compose.yaml").read_text())
-    scraper, wall = setup["services"]["scraper"], setup["services"]["gateway"]
-    assert scraper["networks"] == ["inside"] and setup["networks"]["inside"]["internal"] is True
-    assert scraper["environment"]["JOBS_GATEWAY"] and scraper["volumes"] == ["./output:/output", "work:/work"]  # one folder of the computer, and a volume inside Docker
-    assert wall["dns"] == ["1.1.1.2", "1.0.0.2"] and "volumes" not in wall
-    for service in (scraper, wall):
-        assert service["read_only"] is True and service["cap_drop"] == ["ALL"] and "ports" not in service
-        assert "no-new-privileges:true" in service["security_opt"]
+    boxes = setup["services"]
+    assert set(boxes) == {"scraper", "collector", "courier", "gateway"}
+    assert setup["networks"]["inside"]["internal"] is True
+    for name, box in boxes.items():
+        assert box["read_only"] is True and box["cap_drop"] == ["ALL"] and "ports" not in box
+        assert "no-new-privileges:true" in box["security_opt"]
+        assert box["networks"] == (["inside", "outside"] if name == "gateway" else ["inside"])
+    for name in ("scraper", "collector"):  # they read web pages: one folder of the computer, a volume inside Docker, and no key
+        assert boxes[name]["environment"]["JOBS_GATEWAY"]
+        assert boxes[name]["volumes"] == ["./output:/output", "work:/work"]
+    assert boxes["courier"]["volumes"] == ["work:/work:ro", "key:/key", "post:/post"] and "cap_add" not in boxes["courier"]
+    assert boxes["gateway"]["dns"] == ["1.1.1.2", "1.0.0.2"] and "volumes" not in boxes["gateway"]
 
 
 def test_the_box_holds_one_exact_version_of_job_finder():

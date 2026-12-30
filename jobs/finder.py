@@ -2,11 +2,13 @@
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 from .safety import GATEWAY
 
+PROJECT = "https://github.com/jologuevarra555-hue/Job-board.git"
 JOB_FINDER = Path(os.environ.get("JOB_FINDER", "/job-finder"))
 
 
@@ -42,3 +44,18 @@ def saved_jobs(root: Path, name: str) -> dict:
 def listed(saved: dict) -> dict:
     jobs = [p for p in (saved or {}).get("postings", []) if p.get("listed_now", True)]
     return {p.get("canonical_url") or p.get("posting_url"): bool(p.get("document_text")) for p in jobs}
+
+
+def git(folder: Path, *args, **how):
+    return subprocess.run(["git", "-C", str(folder), *args], check=True, timeout=1800, **how)
+
+
+def only(root: Path, employers: list) -> Path:
+    """A folder with these employers as sources.json, and the data folder of root. The project's own sources.json stays whole."""
+    view = root.parent / f"{root.name}-turn"
+    view.mkdir(exist_ok=True)
+    data = view / "data"
+    if not data.is_symlink():
+        data.symlink_to(root / "data")
+    (view / "sources.json").write_text(json.dumps({"sources": employers}), encoding="utf-8")
+    return view

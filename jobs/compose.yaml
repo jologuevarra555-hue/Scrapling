@@ -6,33 +6,63 @@ x-locked: &locked
   cap_drop: [ALL]
   init: true
 
+x-reader: &reader                   # a box that reads web pages
+  <<: *locked
+  build:
+    context: ..
+    dockerfile: jobs/Dockerfile
+  depends_on: [gateway]
+  networks: [inside]                # no way out except through the gateway
+  environment:
+    JOBS_GATEWAY: http://gateway:3128
+    JF_PARALLEL: ${JF_PARALLEL:-8}  # employers at the same time; a server can take more
+  volumes:
+    - ./output:/output              # the only folder of the computer it can see
+    - work:/work                    # Job Finder's jobs, kept by Docker (about 1 GB)
+  tmpfs:
+    - /tmp:mode=1777,size=1g        # scratch space, gone when it stops
+  cap_add: [SYS_CHROOT]             # Chrome's sandbox locks its pages in with it; the scraper itself does not get it
+  security_opt:
+    - no-new-privileges:true
+    - seccomp:./seccomp.json        # lets Chrome use its own sandbox (Playwright's profile)
+  shm_size: 1g
+  mem_limit: ${JOBS_MEMORY:-4g}
+  cpus: ${JOBS_CPUS:-4}
+  pids_limit: 512
+
 services:
-  scraper:
+  scraper:                          # one command at a time (scraper.cmd)
+    <<: *reader
+
+  collector:                        # the real collection, round after round (collect.py)
+    <<: *reader
+    command: [collect]
+    restart: unless-stopped
+
+  courier:                          # brings the jobs to GitHub (courier.py). It has the key, so it opens no web page.
     <<: *locked
-    build:
-      context: ..
-      dockerfile: jobs/Dockerfile
+    pull_policy: never
+    command: [courier]
     depends_on: [gateway]
-    networks: [inside]              # no way out except through the gateway
+    networks: [inside]
     environment:
       JOBS_GATEWAY: http://gateway:3128
     volumes:
-      - ./output:/output            # the only folder of the computer it can see
-      - work:/work                  # the practice run's copy of the saved jobs, kept by Docker (about 1 GB)
+      - work:/work:ro
+      - key:/key
+      - post:/post
     tmpfs:
-      - /tmp:mode=1777,size=1g      # scratch space, gone when it stops
-    cap_add: [SYS_CHROOT]           # Chrome's sandbox locks its pages in with it; the scraper itself does not get it
+      - /tmp:mode=1777,size=64m
     security_opt:
       - no-new-privileges:true
-      - seccomp:./seccomp.json      # lets Chrome use its own sandbox (Playwright's profile)
-    shm_size: 1g
-    mem_limit: 4g
-    cpus: 4
-    pids_limit: 512
+    mem_limit: 1g
+    pids_limit: 64
+    restart: unless-stopped
 
   gateway:                          # checks every connection (gateway.py). It opens no port on the computer.
     <<: *locked
     pull_policy: never              # only the program built here, never one of the same name from the internet
+    restart: unless-stopped
     entrypoint: [python, -m, jobs.gateway]
     command: []
     networks: [inside, outside]
@@ -44,6 +74,8 @@ services:
 
 volumes:
   work:
+  key:                              # the key never leaves Docker
+  post:
 
 networks:
   inside:

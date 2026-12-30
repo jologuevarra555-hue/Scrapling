@@ -3,6 +3,10 @@ rem setup                build or update the scraper
 rem check                test the protections and read five real job sites
 rem compare              read 50 employers and compare with Job Finder's jobs of today
 rem practice             read every employer once without publishing anything (hours; type it again to go on after a stop)
+rem key                  make the key that lets it send jobs to GitHub (once)
+rem start                collect for real, every 3 hours, also after a restart of the computer
+rem stop                 stop collecting
+rem status               how it is going
 rem read "ADDRESS"       read one page (keep the quotes)
 setlocal
 docker info >nul 2>&1
@@ -14,6 +18,24 @@ if not exist "%~dp0output" mkdir "%~dp0output"
 if /i "%~1"=="setup" (
   docker compose -f "%~dp0compose.yaml" down
   docker compose -f "%~dp0compose.yaml" build --pull
+  exit /b
+)
+if /i "%~1"=="key" (
+  docker compose -f "%~dp0compose.yaml" run --rm courier key
+  exit /b
+)
+if /i "%~1"=="start" (
+  docker compose -f "%~dp0compose.yaml" up -d collector courier
+  exit /b
+)
+if /i "%~1"=="stop" (
+  docker compose -f "%~dp0compose.yaml" stop collector courier
+  exit /b
+)
+if /i "%~1"=="status" (
+  docker compose -f "%~dp0compose.yaml" run --rm scraper status
+  echo.
+  docker compose -f "%~dp0compose.yaml" logs --no-log-prefix --tail 3 courier
   exit /b
 )
 docker compose -f "%~dp0compose.yaml" run --rm scraper %*

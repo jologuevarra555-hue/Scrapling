@@ -3,7 +3,7 @@ ARG BASE=python:3.12-slim-trixie
 
 # Job Finder's readers: exactly this version of them, without its saved jobs. Change the number to take a newer one.
 FROM ${BASE} AS job-finder
-ARG JOB_FINDER_VERSION=abfca0b7ff15da38fecf68367f8bce4ffd2561ae
+ARG JOB_FINDER_VERSION=aa9e17435f33fc51dc54ab62b5c5163c4ba5d9da
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 WORKDIR /job-finder
 RUN git init -q . \
@@ -20,7 +20,7 @@ WORKDIR /app
 
 # Exact versions, each checked against its fingerprint (see requirements.txt)
 COPY jobs/requirements.txt /tmp/requirements.txt
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates openssh-client \
     && pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
     && python -m patchright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* /tmp/*
@@ -30,7 +30,8 @@ COPY jobs /app/jobs
 COPY --from=job-finder /job-finder /job-finder
 
 # From here on nothing runs as administrator
-RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin scraper && install -d -o scraper /output /work
+RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin scraper && install -d -o scraper /output /work /post \
+    && install -d -o scraper -m 700 /key
 USER scraper
 
 ENTRYPOINT ["python", "-m", "jobs"]

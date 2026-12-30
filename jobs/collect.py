@@ -22,7 +22,8 @@ LIVE = WORK / "live"
 OUTBOX = WORK / "outbox"
 STATE = WORK / "collect.json"
 CODE = ("pipeline", "scripts", "sources.json")
-DATA = ("data/raw", "data/last_tried.json", "data/unsafe_sites.json", "data/delivery.json")
+SENT = ("data/last_tried.json", "data/unsafe_sites.json", "data/empty_lists.json")  # besides data/raw
+DATA = ("data/raw", "data/delivery.json", *SENT)
 EVERY = (
     float(os.environ.get("JOBS_EVERY_HOURS") or "3") * 3600
 )  # from the beginning of one round to the next; 0: always, with only the short rest
@@ -54,7 +55,12 @@ def newest(live: Path = LIVE, project: str = finder.PROJECT) -> bool:
         live.mkdir(parents=True)
         git("init", "-q", ".")
         git("remote", "add", "origin", project)
-        git("sparse-checkout", "set", "--no-cone", "/pipeline/", "/scripts/", "/sources.json", *(f"/{d}" for d in DATA))
+    parts = (
+        live / ".git" / "info" / "sparse-checkout",
+        ["/pipeline/", "/scripts/", "/sources.json", *(f"/{d}" for d in DATA)],
+    )
+    if not parts[0].exists() or parts[0].read_text().split() != parts[1]:  # new, or from an older version of this box
+        git("sparse-checkout", "set", "--no-cone", *parts[1])
     git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", "main")
     shown = subprocess.run(
         ["git", "-C", str(live), "show", "FETCH_HEAD:data/delivery.json"], capture_output=True, text=True, timeout=300
@@ -79,7 +85,7 @@ def pack(live: Path, outbox: Path, numbers: dict) -> int:
 
     before = save_data.files_in(live, "HEAD")
     real, _ = save_data.changes(live, before)
-    files = [p for p in real if p.startswith("data/raw/") or p in ("data/last_tried.json", "data/unsafe_sites.json")]
+    files = [p for p in real if p.startswith("data/raw/") or p in SENT]
     new = outbox.with_name(outbox.name + ".new")
     shutil.rmtree(new, ignore_errors=True)
     for path in files:

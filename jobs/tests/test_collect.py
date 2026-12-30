@@ -62,7 +62,8 @@ def test_jobs_wait_here_until_github_took_them_in(github, tmp_path):
     put(github, "data/delivery.json", {"id": "1", "holds": ["acme"]})
     git(github, "add", "-A")
     git(github, "commit", "-qm", "three")
-    assert collect.newest(live, remote) is True and "taken" in file.read_text()
+    git(live, "sparse-checkout", "set", "--no-cone", "/data/raw/")  # as an older version left it
+    assert collect.newest(live, remote) is True and "taken" in file.read_text() and (live / "data/delivery.json").exists()
     assert json.loads((collect.WORK / "taken.json").read_text())["holds"] == ["acme"]
 
 

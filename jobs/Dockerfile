@@ -3,7 +3,7 @@ ARG BASE=python:3.12-slim-trixie
 
 # Job Finder's readers: exactly this version of them, without its saved jobs. Change the number to take a newer one.
 FROM ${BASE} AS job-finder
-ARG JOB_FINDER_VERSION=aa9e17435f33fc51dc54ab62b5c5163c4ba5d9da
+ARG JOB_FINDER_VERSION=e389d9af75a122cc03bfbe77aca5766a82fdbc45
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 WORKDIR /job-finder
 RUN git init -q . \

@@ -20,7 +20,7 @@ OWNER = "jologuevarra555-hue"
 INBOX = f"{OWNER}/job-inbox"
 REMOTE = os.environ.get("JOBS_INBOX", f"ssh://git@ssh.github.com:443/{INBOX}.git")
 NAME = re.compile(
-    r"data/raw/[a-z0-9][a-z0-9_-]{0,80}/(?:postings|elsewhere|list)\.json|data/(?:last_tried|unsafe_sites)\.json"
+    r"data/raw/[a-z0-9][a-z0-9_-]{0,80}/(?:postings|elsewhere|list)\.json|data/(?:last_tried|unsafe_sites|empty_lists)\.json"
 )
 LARGEST = 95_000_000  # bytes; GitHub refuses files over 100 MB
 LOOK = 20  # seconds

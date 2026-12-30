@@ -127,6 +127,9 @@ def one_round() -> int:
     print(
         practice.run_all(cli, employers, LIVE, progress, "collect.txt", "scraper start", "Collection", ""), flush=True
     )
+    report = Path(os.environ.get("JOBS_OUTPUT", "output")) / "collect.txt"
+    if report.exists():
+        shutil.copyfile(report, report.with_name("last-round.txt"))  # collect.txt begins anew with the next round
     done = progress.data["done"].values()
     changed = pack(LIVE, OUTBOX, {"employers": len(done), "failed": sum(not d["good"] for d in done)})
     print(f"Ready to send: {changed} employers with changes.", flush=True)

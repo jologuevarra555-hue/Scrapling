@@ -39,6 +39,7 @@ _browser = threading.Lock()  # one browser at a time
 _broken: dict = {}
 AGENT = "job-pipeline/0.1"  # the plain way: a simple program that says what it is
 _way = {"plain": False}
+UNKNOWN = "application/octet-stream"
 MOST = 50_000_000  # bytes; each reader has its own, lower limit
 
 
@@ -102,6 +103,17 @@ def _opener(*handlers):
     return request.build_opener(*way_out, *handlers)
 
 
+def _kind(named: str, body: bytes) -> str:
+    """What the site says it sent. When it does not say, a browser looks at the content, and so do we."""
+    kind = named.split(";")[0].strip().lower()
+    if kind:
+        return kind
+    begin = body[:1000].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return (
+        "text/html" if re.match(rb"<!doctype html|<html|<!--.*?-->\s*(<!doctype html|<html)", begin, re.S) else UNKNOWN
+    )
+
+
 def _plain(url: str, payload, visit):
     data, headers = None, {"User-Agent": AGENT, "Accept": "*/*"}
     if payload is not None:
@@ -114,11 +126,11 @@ def _plain(url: str, payload, visit):
         answer = e
     with answer:
         body = answer.read(MOST + 1)
-        kind = answer.headers.get_content_type() if answer.headers.get("content-type") else "application/octet-stream"
         packed = (answer.headers.get("content-encoding") or "").lower()
         if packed in ("gzip", "x-gzip"):  # not asked for, but some send it anyway
             unpack = zlib.decompressobj(31)
             body = unpack.decompress(body, MOST + 1)
+        kind = _kind(answer.headers.get("content-type") or "", body)
         return Got(url, answer.geturl() or url, answer.status, kind, body, "download"), answer.headers.get(
             "retry-after"
         )
@@ -149,8 +161,8 @@ def _download(url: str, expect, payload, visit):
             **extra,
         )
     headers = {str(k).lower(): str(v) for k, v in dict(page.headers or {}).items()}
-    kind = headers.get("content-type", "").split(";")[0].strip().lower() or "application/octet-stream"
     body = page.body if isinstance(page.body, bytes) else str(page.body).encode("utf-8")
+    kind = _kind(headers.get("content-type", ""), body)
     return Got(url, page.url or url, page.status, kind, body, "download"), headers.get("retry-after")
 
 
@@ -247,6 +259,12 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
                 pace.sleep(backoff * (attempt + 1))
                 continue
             if got.status >= 400:
+                break
+            if expect == "html" and not got.body.strip():
+                problem = f"HTTP {got.status} with an empty page"
+                if attempt < retries:
+                    pace.sleep(backoff * (attempt + 1))
+                    continue
                 break
             pace.fine(url)
             if browser:

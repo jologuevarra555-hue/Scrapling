@@ -245,3 +245,27 @@ def test_the_second_try_asks_as_a_simple_program(monkeypatch):
     finally:
         web.shutdown()
     assert seen == [(door.AGENT, None), (door.AGENT, "guest=1")]
+
+
+@pytest.mark.parametrize(
+    "named, body, kind",
+    [
+        ("Text/HTML; charset=utf-8", b"", "text/html"),
+        ("", b"\xef\xbb\xbf\r\n<!DOCTYPE html><html>", "text/html"),
+        ("", b"<!-- made by a program -->\n<html>", "text/html"),
+        ("", b"<?xml version='1.0'?><jobs/>", door.UNKNOWN),
+        ("", b"MZ\x90 a program", door.UNKNOWN),
+        ("application/x-msdownload", b"<html>", "application/x-msdownload"),
+        ("", b"", door.UNKNOWN),
+    ],
+)
+def test_a_page_without_a_named_kind_is_known_by_its_content(named, body, kind):
+    assert door._kind(named, body) == kind
+
+
+def test_an_empty_page_is_asked_for_again(site):
+    site.downloads = [(200, b""), (200, HTML)]
+    assert door.fetch(URL, expect="html", visit=object()).body == HTML
+    site.downloads = [(200, b" ")] * 3
+    with pytest.raises(Refused, match="an empty page"):
+        door.fetch(URL, expect="html", visit=object())

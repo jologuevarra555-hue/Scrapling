@@ -47,7 +47,7 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 | `scraper status` | what it is doing, the last delivery, and whether it was sent |
 
 - The newest readers and list of employers are fetched before every round. `scraper setup` is only needed for a new version of the scraper itself.
-- The report of the round is `jobs\output\collect.txt`.
+- The report of the last finished round is `jobs\output\last-round.txt`. `collect.txt` is the round that is going on now.
 - The box that reads web pages has no key. The key lies in the courier's box (`courier.py`), which opens no web page, and it opens `job-inbox` only.
 - Nothing is lost while GitHub or the computer is off: what was read stays here until GitHub took it in.
 - On a stronger computer or a server, set `JOBS_EVERY_HOURS` (3: a round every 3 hours; 0: always), `JF_PARALLEL` (employers at the same time), `JOBS_CPUS` and `JOBS_MEMORY` in a file `.env` next to `compose.yaml`.

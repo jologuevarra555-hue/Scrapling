@@ -47,6 +47,10 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 | `scraper status` | what it is doing, the last delivery, and whether it was sent |
 
 - The newest readers and list of employers are fetched before every round. `scraper setup` is only needed for a new version of the scraper itself.
+- **Jobs that are taken down** leave the site within minutes (`sensor.py`). Every reading notes which jobs left the employer's list, and the 300 employers with the most
+  changes are read again every 30 minutes, also between two rounds. The courier brings the small note to `job-inbox` (branch `gone`) and the site hides those jobs.
+  Jobs that could not be confirmed for 48 hours of collecting are hidden too, until they are seen again. Time with the computer off does not count.
+  `JOBS_QUICK_MINUTES` (30; 0: never) and `JOBS_QUICK_EMPLOYERS` (300) in `.env` change it; `scraper status` shows the last quick look.
 - The report of the last finished round is `jobs\output\last-round.txt`. `collect.txt` is the round that is going on now.
 - The box that reads web pages has no key. The key lies in the courier's box (`courier.py`), which opens no web page, and it opens `job-inbox` only.
 - Nothing is lost while GitHub or the computer is off: what was read stays here until GitHub took it in.

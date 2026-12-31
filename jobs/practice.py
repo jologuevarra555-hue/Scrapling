@@ -174,13 +174,15 @@ def _dangerous(root: Path) -> dict:
         return {}
 
 
-def run_all(cli, employers: list, root: Path, progress: Progress, file: str, again: str, *wording) -> str:
-    """Reads every employer that is not done yet into root, and gives back the short report. file: where the whole one goes."""
+def run_all(cli, employers: list, root: Path, progress: Progress, file: str, again: str, *wording, wrap=None) -> str:
+    """Reads every employer that is not done yet into root, and gives back the short report. file: where the whole one goes.
+    wrap: put around each reading (sensor.py)."""
     from pipeline import site_check
     from pipeline.run import run_source
 
     from . import door
 
+    read = wrap(run_source) if wrap else run_source
     output = Path(os.environ.get("JOBS_OUTPUT", "output")) / file
     start, before = time.monotonic(), progress.data["seconds"]
     earlier_pages = dict(progress.data["pages"])
@@ -223,7 +225,7 @@ def run_all(cli, employers: list, root: Path, progress: Progress, file: str, aga
             print(f"\nOnce more for {len(todo)} employers that were skipped or failed.\n", flush=True)
             door.second_try()
         turn_root = finder.only(root, todo)
-        rows, _, _ = cli.fetch_enabled(turn_root, run=reader(run_source, root, progress), say=say)
+        rows, _, _ = cli.fetch_enabled(turn_root, run=reader(read, root, progress), say=say)
         site_check.note(root, [(sid, outcome in ("success", "empty"), message) for sid, _, outcome, message in rows])
         note()
     progress.data["finished"] = True

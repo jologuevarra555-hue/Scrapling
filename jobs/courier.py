@@ -25,6 +25,7 @@ NAME = re.compile(
 LARGEST = 95_000_000  # bytes; GitHub refuses files over 100 MB
 LOOK = 20  # seconds
 FOUND_EVERY = 3600
+GONE_EVERY = 120  # the note of jobs that were taken down (sensor.py) must not wait
 
 
 def make_key() -> int:
@@ -103,14 +104,23 @@ def send(outbox: Path, folder: Path, remote: str = REMOTE) -> str:
 
 def send_found(found: Path, folder: Path, last: str, remote: str = REMOTE) -> str:
     """The new employers that were found (discover.py), on a branch of their own: they are no delivery of jobs. Returns when it was made."""
-    body = plain_file(found, "found.json")
+    return _send_note(found, "found", "New employers found", folder, last, remote)
+
+
+def send_gone(gone: Path, folder: Path, last: str, remote: str = REMOTE) -> str:
+    """The jobs that were taken down since the last delivery (sensor.py). The board reads it straight from there."""
+    return _send_note(gone, "gone", "Jobs taken down", folder, last, remote)
+
+
+def _send_note(top: Path, name: str, message: str, folder: Path, last: str, remote: str) -> str:
+    body = plain_file(top, f"{name}.json")
     made = str(json.loads(body)["made"])
     if made == last:
         return last
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    (folder / "found.json").write_bytes(body)
-    _push(folder, f"New employers found {made[:25]}", remote, "found")
+    (folder / f"{name}.json").write_bytes(body)
+    _push(folder, f"{message} {made[:25]}", remote, name)
     return made
 
 
@@ -118,6 +128,7 @@ def main(sleep=time.sleep) -> int:
     if not KEY.exists():
         print("There is no key yet. Run:  scraper key", flush=True)
     done = POST / "sent.txt"
+    noted, last_note, note_told = POST / "gone.txt", 0.0, ""
     found, looked = POST / "found.txt", 0.0
     told = ""
     while True:
@@ -136,6 +147,17 @@ def main(sleep=time.sleep) -> int:
                     print(f"Not sent, trying again: {why}", flush=True)
                 told = why
                 sleep(100)
+        if KEY.exists() and (not last_note or time.monotonic() - last_note > GONE_EVERY):
+            last_note = time.monotonic()
+            try:
+                noted.write_text(send_gone(WORK / "gone", POST / "gone", noted.read_text() if noted.exists() else ""))
+                note_told = ""
+            except FileNotFoundError:
+                pass  # nothing noted yet
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+                if type(e).__name__ != note_told:
+                    print(f"The note of closed jobs was not sent, trying again: {type(e).__name__}", flush=True)
+                note_told = type(e).__name__
         if KEY.exists() and (not looked or time.monotonic() - looked > FOUND_EVERY):
             looked = time.monotonic()
             try:

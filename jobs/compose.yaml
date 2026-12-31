@@ -16,6 +16,8 @@ x-reader: &reader                   # a box that reads web pages
   environment:
     JOBS_GATEWAY: http://gateway:3128
     JOBS_EVERY_HOURS: ${JOBS_EVERY_HOURS:-3}  # a round every 3 hours; 0: always, with ten minutes between
+    JOBS_QUICK_MINUTES: ${JOBS_QUICK_MINUTES:-30}  # the busiest employers are looked at this often in between; 0: never
+    JOBS_QUICK_EMPLOYERS: ${JOBS_QUICK_EMPLOYERS:-300}
     JF_PARALLEL: ${JF_PARALLEL:-8}  # employers at the same time; a server can take more
   volumes:
     - ./output:/output              # the only folder of the computer it can see

@@ -137,6 +137,8 @@ def main(argv=None) -> int:
     commands.add_parser("practice", help="read every employer once without publishing anything (takes hours)")
     commands.add_parser("collect", help="the real collection, round after round (scraper start)")
     commands.add_parser("round", help="one round of it (used by collect)")
+    quick = commands.add_parser("quick", help="only the busiest employers, between two rounds (used by collect)")
+    quick.add_argument("seconds", type=int)
     commands.add_parser("discover", help="find the job sites of new employers (used by scraper start)")
     commands.add_parser("turn", help="one turn of it (used by discover)")
     commands.add_parser("status", help="how the collection is doing")
@@ -154,8 +156,11 @@ def main(argv=None) -> int:
         from .compare import main as compare
 
         return compare(args.employers)
-    if args.command in ("collect", "round", "status"):
+    if args.command in ("collect", "round", "quick", "status"):
         from . import collect
+
+        if args.command == "quick":
+            return collect.quick_look(args.seconds)
 
         return {"collect": collect.main, "round": collect.one_round, "status": collect.status}[args.command]()
     if args.command in ("discover", "turn"):

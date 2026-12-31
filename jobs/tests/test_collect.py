@@ -180,10 +180,13 @@ def test_rounds_follow_each_other_and_fall_back_to_the_readers_of_the_box(tmp_pa
     monkeypatch.setattr(collect, "newest", lambda: True)
     monkeypatch.setattr(collect, "EVERY", 3 * 3600)
     monkeypatch.setattr(collect, "_round", lambda readers: asked.append(readers) or next(codes))
+    looked = []
+    monkeypatch.setattr(collect, "_look", lambda readers, seconds: looked.append(readers))
     monkeypatch.setenv("JOB_FINDER", "/in-the-box")
     with pytest.raises(Enough):
         collect.main(sleep)
     assert asked == [str(collect.LIVE), "/in-the-box", str(collect.LIVE)]
+    assert looked == ["/in-the-box"]  # the quick look fills the rest after a good round, with the readers that worked
     assert waits == [180, 10]  # as set, and ten minutes after a failed round
 
 

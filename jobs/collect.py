@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import finder, practice
+from . import finder, practice, sensor
 
 WORK = practice.WORK
 LIVE = WORK / "live"
@@ -105,28 +105,59 @@ def pack(live: Path, outbox: Path, numbers: dict) -> int:
     return len({p.split("/")[2] for p in files if p.startswith("data/raw/")})
 
 
-def one_round() -> int:
-    """In a program of its own, so every round begins with the newest readers and a clean memory."""
+def _ready():
+    """Job Finder's cli and the employers to read, or None."""
     holds = _read(WORK / "taken.json").get("holds")
     if isinstance(holds, list):
         os.environ["JF_SOURCE_HOLDS"] = json.dumps(holds)  # employers the owner paused
     try:
         ready = finder.start(practice.HOURS)
         if not ready:
-            return OLD_READERS
+            return None
         cli, employers = ready
         from pipeline import run, sources  # noqa: F401
     except ImportError as e:
         print(f"The newest readers need something this box does not have ({e}). Run:  scraper setup", flush=True)
-        return OLD_READERS
+        return None
     held = {k for k, s in cli.collection_sources(finder.JOB_FINDER).items() if s.get("owner_hold")}
-    employers = [s for s in employers if s["id"] not in held]
+    return cli, [s for s in employers if s["id"] not in held]
+
+
+def quick_look(seconds: float, sleep=time.sleep) -> int:
+    """Between two rounds: only the busiest employers, again and again (sensor.py). What it reads is not delivered, only noted."""
+    ready = _ready()
+    if not ready:
+        return OLD_READERS
+    from pipeline import run
+
+    cli, employers = ready
+    signals = sensor.Sensors(LIVE, employers)
+    quick = sensor.QuickLook(signals, employers, signals.around(run.run_source), cli.lane).start()
+    sleep(seconds)
+    quick.stop()
+    return 0
+
+
+def one_round() -> int:
+    """In a program of its own, so every round begins with the newest readers and a clean memory."""
+    ready = _ready()
+    if not ready:
+        return OLD_READERS
+    from pipeline import run
+
+    cli, employers = ready
     progress = practice.Progress(WORK / "round.json")
     if not progress.going:
         progress.begin(len(employers))
-    print(
-        practice.run_all(cli, employers, LIVE, progress, "collect.txt", "scraper start", "Collection", ""), flush=True
-    )
+    signals = sensor.Sensors(LIVE, employers)
+    if _read(STATE).get("fresh"):
+        signals.published()
+    quick = sensor.QuickLook(signals, employers, signals.around(run.run_source), cli.lane).start()
+    try:
+        wording = ("collect.txt", "scraper start", "Collection", "")
+        print(practice.run_all(cli, employers, LIVE, progress, *wording, wrap=signals.around), flush=True)
+    finally:
+        quick.stop()
     report = Path(os.environ.get("JOBS_OUTPUT", "output")) / "collect.txt"
     if report.exists():
         shutil.copyfile(report, report.with_name("last-round.txt"))  # collect.txt begins anew with the next round
@@ -146,33 +177,47 @@ def main(sleep=time.sleep) -> int:
         sleep(REST)
         return 1  # Docker starts it again
     while True:
-        begun = time.time()
+        begun, fresh = time.time(), False
         going = practice.Progress(WORK / "round.json").going and (LIVE / "data" / "raw").exists()
         try:
             if not going:
                 print("Getting the newest Job Finder...", flush=True)
                 _write(STATE, {"begun": begun, "getting": True})
-                if not newest():
+                fresh = newest()
+                if not fresh:
                     print("GitHub has not taken in the last delivery yet. Going on with the jobs here.", flush=True)
         except (OSError, subprocess.SubprocessError) as e:
             print(f"GitHub cannot be reached ({e}). Trying again in two minutes.", flush=True)
             _write(STATE, {"begun": begun, "problem": "GitHub cannot be reached. It tries again every two minutes."})
             sleep(120)
             continue
-        _write(STATE, {"begun": begun, "reading": True})
-        code = _round(str(LIVE))
+        _write(STATE, {"begun": begun, "reading": True, "fresh": fresh})
+        readers = str(LIVE)
+        code = _round(readers)
         if code == OLD_READERS:
-            code = _round(os.environ.get("JOB_FINDER", "/job-finder"))
+            readers = os.environ.get("JOB_FINDER", "/job-finder")
+            code = _round(readers)
         wait = REST if code else max(REST, begun + EVERY - time.time())
         _write(
             STATE, {"begun": begun, "ended": time.time(), "code": code, "reading": False, "next": time.time() + wait}
         )
         print(f"The next round begins in {wait / 60:.0f} minutes.", flush=True)
-        sleep(wait)
+        resting = time.time()
+        if not code and sensor.QUICK > 0:
+            _look(readers, wait)
+        sleep(max(0, wait - (time.time() - resting)))
 
 
 def _round(readers: str) -> int:
     return subprocess.run([sys.executable, "-m", "jobs", "round"], env={**os.environ, "JOB_FINDER": readers}).returncode
+
+
+def _look(readers: str, seconds: float) -> None:
+    try:
+        command = [sys.executable, "-m", "jobs", "quick", str(int(seconds))]
+        subprocess.run(command, env={**os.environ, "JOB_FINDER": readers}, timeout=seconds + 1800)
+    except subprocess.TimeoutExpired:
+        print("The quick look did not end in time and was stopped.", flush=True)
 
 
 def status(now=None) -> int:
@@ -196,6 +241,15 @@ def status(now=None) -> int:
         print(f"Last delivery: {sent['made']} (UTC), {files} files, {sent.get('failed', 0)} employers failed.")
     if taken.get("id"):
         print(f"Last one GitHub took in, as seen when this round began: {taken.get('made', taken['id'])}.")
+    look, note = _read(sensor.HOME / "look.json"), _read(sensor.HOME / "gone.json")
+    if look:
+        ago = max(0, now - look["ended"]) / 60
+        print(f"Last quick look: {look['employers']} employers in {look['minutes']} minutes, {ago:.0f} minutes ago.")
+    if note:
+        gone = sum(len(jobs) for jobs in note["gone"].values())
+        print(
+            f"Hidden on the site right now: {gone} jobs that were taken down, and {len(note['silent'])} employers without a signal."
+        )
     from . import discover
 
     discover.status()

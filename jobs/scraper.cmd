@@ -4,6 +4,7 @@ rem check                test the protections and read five real job sites
 rem compare              read 50 employers and compare with Job Finder's jobs of today
 rem practice             read every employer once without publishing anything (hours; type it again to go on after a stop)
 rem key                  make the key that lets it send jobs to GitHub (once)
+rem contacts CODE        connect your private dashboard, so employers' contacts go there (once; the code comes from the dashboard)
 rem start                collect for real, every 3 hours, and look for new employers; also after a restart of the computer
 rem stop                 stop collecting
 rem status               how it is going
@@ -22,6 +23,10 @@ if /i "%~1"=="setup" (
 )
 if /i "%~1"=="key" (
   docker compose -f "%~dp0compose.yaml" run --rm courier key
+  exit /b
+)
+if /i "%~1"=="contacts" (
+  docker compose -f "%~dp0compose.yaml" run --rm courier contacts "%~2"
   exit /b
 )
 if /i "%~1"=="start" (

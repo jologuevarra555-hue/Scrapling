@@ -18,7 +18,9 @@ HOME = practice.WORK / "find"  # its own folder: the collection is never in its 
 CODE = HOME / "jobs"
 FOUND = practice.WORK / "found"
 STATE = HOME / "turn.json"
+CONTACTS = practice.WORK / "contacts"  # private: the courier takes them to the owner's dashboard, never to GitHub
 HOURS = 3  # one turn; then the newest lists and programs are fetched
+CONTACT_HOURS = 1  # of those, at most this long for the contacts of employers
 REST = 5 * 60
 QUIET = 12 * 3600  # when nobody is due
 PARTS = ("/pipeline/", "/scripts/", "/discover/", "/sources.json")
@@ -49,10 +51,24 @@ def one_turn() -> int:
     from scripts import look_up
 
     FOUND.mkdir(parents=True, exist_ok=True)
-    done = look_up.run(
-        finder.JOB_FINDER, FOUND, HOURS, parallel=int(os.environ.get("JF_PARALLEL") or 8), say=lambda s: print(s, flush=True)
+    end, how = (
+        time.monotonic() + HOURS * 3600,
+        {"parallel": int(os.environ.get("JF_PARALLEL") or 8), "say": lambda s: print(s, flush=True)},
     )
+    done = contacts(how)
+    done += look_up.run(finder.JOB_FINDER, FOUND, max(0.1, (end - time.monotonic()) / 3600), **how)
     return 0 if done else 4
+
+
+def contacts(how: dict) -> int:
+    """The published e-mail addresses and telephone numbers of employers (Job Finder's scripts/find_contacts.py): new job sites first."""
+    try:
+        from scripts import find_contacts
+
+        return find_contacts.run(finder.JOB_FINDER, CONTACTS, CONTACT_HOURS, found=FOUND, **how)
+    except Exception as e:  # finding job sites goes on without it
+        print(f"The contacts were not looked up this time: {type(e).__name__}", flush=True)
+        return 0
 
 
 def main(sleep=time.sleep) -> int:
@@ -88,6 +104,12 @@ def main(sleep=time.sleep) -> int:
 
 def status() -> None:
     turn, counts = collect._read(STATE), collect._read(FOUND / "found.json").get("counts") or {}
+    looked = collect._read(CONTACTS / "contacts.json").get("counts") or {}
+    if looked:
+        print(
+            f"Contacts: {looked.get('employers', 0) - looked.get('not looked at yet', 0)} of {looked.get('employers', 0)} employers looked up;"
+            f" {looked.get('legal', 0)} have a copyright or legal address, {looked.get('general', 0)} a general one."
+        )
     if not turn and not counts:
         return
     if turn.get("problem"):

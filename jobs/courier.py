@@ -1,4 +1,5 @@
 """python -m jobs courier: brings what was collected to GitHub. The only box with a key, and it never opens a web page.
+It also takes the contacts of employers to the owner's private dashboard (contacts.py), never to GitHub.
 
 The key opens one small project, job-inbox, and nothing else: not Job Finder's code, not the website. Whatever lies there is only
 taken in after Job Finder's own checks (scripts/take_in.py). The outbox was filled by the box that reads web pages, so it is not
@@ -117,8 +118,11 @@ def send_found(found: Path, folder: Path, last: str, remote: str = REMOTE) -> st
 def main(sleep=time.sleep) -> int:
     if not KEY.exists():
         print("There is no key yet. Run:  scraper key", flush=True)
+    from . import contacts
+
     done = POST / "sent.txt"
     found, looked = POST / "found.txt", 0.0
+    asked = 0.0
     told = ""
     while True:
         try:
@@ -146,4 +150,19 @@ def main(sleep=time.sleep) -> int:
                 pass  # nothing found yet
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
                 print(f"The new employers were not sent, trying again in an hour: {type(e).__name__}", flush=True)
+        if not asked or time.monotonic() - asked > FOUND_EVERY:
+            asked = time.monotonic()
+            try:
+                if many := contacts.send():
+                    print(f"Sent the contacts of {many} employers to your private dashboard.", flush=True)
+            except FileNotFoundError:
+                pass  # nothing looked up yet
+            except (
+                OSError,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+            ) as e:  # never the message itself: it could hold the address
+                print(f"The contacts were not sent, trying again in an hour: {type(e).__name__}", flush=True)
         sleep(LOOK)

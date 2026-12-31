@@ -142,7 +142,13 @@ def main(argv=None) -> int:
     commands.add_parser("status", help="how the collection is doing")
     commands.add_parser("key", help="make and show the key for GitHub")
     commands.add_parser("courier", help="bring the jobs to GitHub (used by scraper start)")
+    link = commands.add_parser("contacts", help="connect your private dashboard, so it gets employers' contacts")
+    link.add_argument("code", help="from the dashboard: Job sources, Contact finder, Connect my computer")
     args = parser.parse_args(argv)
+    if args.command == "contacts":
+        from . import contacts
+
+        return contacts.connect(args.code)
     if args.command in ("key", "courier"):  # before anything of the web reader is loaded
         from . import courier
 

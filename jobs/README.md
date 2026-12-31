@@ -65,6 +65,14 @@ Finder's `scripts/look_up.py`, fetched new every 3 hours.
 - Nothing is switched on here. The courier brings the list to `job-inbox` (branch `found`) every hour; Job Finder's `scripts/add_found.py` checks it and adds the employers.
 - `scraper status` shows how many were looked at.
 
+## Contacts of employers
+The searcher also looks up what employers publish about themselves: a copyright or legal e-mail address first, else a general one, with telephone,
+address and contact page. New job sites come first, then the others on Job Finder's lists. The work is Job Finder's `scripts/find_contacts.py`, fetched
+new every 3 hours. Each turn it takes at most one hour, so finding job sites goes on.
+- Once: open your private dashboard, Job sources, Contact finder, Connect my computer. Paste the line it shows in the black window.
+- The contacts go to that dashboard only, signed, once an hour (`contacts.py`, in the courier's box). They never go to GitHub.
+- The code can put contacts in the dashboard and can read nothing. Lost it, or somebody saw it? Make a new one there; the old one stops working.
+
 ## How a page is read
 1. A plain download that looks like Chrome.
 2. If that is refused or nearly empty: a hidden browser.

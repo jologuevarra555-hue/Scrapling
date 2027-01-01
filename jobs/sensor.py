@@ -166,7 +166,8 @@ class Sensors:
             self._save()
 
     def busiest(self, employers: list, most: int = EMPLOYERS) -> list:
-        """The employers with the most changes in two weeks: the jobs that left their lists lately, and the new ones they usually post in that time."""
+        """The employers with the most changes in two weeks: the jobs that left their lists lately, and the new ones they usually post in that time.
+        Not those that are read with the one browser ("read_with"): they would use up the time it has for them in a round, and the others wait."""
         since = (datetime.now(timezone.utc) - LATELY).isoformat(timespec="seconds")
         left = {
             s["id"]: sum(
@@ -176,7 +177,10 @@ class Sensors:
         }
         rhythm = _rhythm()
         busy = {name: n + rhythm.get(name, 0) * LATELY.days / 7 for name, n in left.items()}
-        some = [s for s in employers if busy[s["id"]] >= 1 and self.slow.get(s["id"], 0) < time.time() - 86400]
+        day = time.time() - 86400
+        some = [
+            s for s in employers if busy[s["id"]] >= 1 and not s.get("read_with") and self.slow.get(s["id"], 0) < day
+        ]
         return sorted(some, key=lambda s: -busy[s["id"]])[:most]
 
 

@@ -57,6 +57,8 @@ def test_employers_that_post_often_are_looked_at_more_often(box, monkeypatch):  
     monkeypatch.setitem(sys.modules, "pipeline", types.SimpleNamespace(learned=teacher))
     assert [s["id"] for s in signals.busiest(who)] == ["posts", "both", "left"]
     assert [s["id"] for s in signals.busiest(who, 1)] == ["posts"]
+    browser = [{**s, "read_with": "browser"} if s["id"] in ("posts", "left") else s for s in who]
+    assert [s["id"] for s in signals.busiest(browser)] == ["both"]  # the one browser is for the round
     teacher.load = lambda where: {}
     assert sensor._rhythm() == {}
 

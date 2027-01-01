@@ -45,10 +45,12 @@ Once: make a public project `job-inbox` on GitHub, run `scraper key`, and add th
 | `scraper start` | collects every 3 hours and looks for new employers, also after a restart of the computer, as long as Docker runs |
 | `scraper stop` | stops; the next start goes on where it was |
 | `scraper status` | what it is doing, the last delivery, and whether it was sent |
+| `scraper learned` | what it has learned by itself (`scraper learned versions`: every version of it) |
+| `scraper undo` | goes back to what it had learned before (`scraper undo 3`: to version 3, `scraper undo 0`: nothing learned) |
 
 - The newest readers and list of employers are fetched before every round. `scraper setup` is only needed for a new version of the scraper itself.
 - **Jobs that are taken down** leave the site within minutes (`sensor.py`). Every reading notes which jobs left the employer's list, and the 300 employers with the most
-  changes are read again every 30 minutes, also between two rounds. The courier brings the small note to `job-inbox` (branch `gone`) and the site hides those jobs.
+  changes (jobs that left, and the new ones they usually post) are read again every 30 minutes, also between two rounds. The courier brings the small note to `job-inbox` (branch `gone`) and the site hides those jobs.
   Jobs that could not be confirmed for 48 hours of collecting are hidden too, until they are seen again. Time with the computer off does not count.
   `JOBS_QUICK_MINUTES` (30; 0: never) and `JOBS_QUICK_EMPLOYERS` (300) in `.env` change it; `scraper status` shows the last quick look.
 - The report of the last finished round is `jobs\output\last-round.txt`. `collect.txt` is the round that is going on now.
@@ -67,6 +69,16 @@ Finder's `scripts/look_up.py`, fetched new every 3 hours.
 - A website that now leads to another one is followed only when that one proves to be the same employer's (name and address). The others are listed for the owner.
 - Nothing is switched on here. The courier brings the list to `job-inbox` (branch `found`) every hour; Job Finder's `scripts/add_found.py` checks it and adds the employers.
 - `scraper status` shows how many were looked at.
+
+## What it learns by itself
+Ordinary counting, no AI, and nothing of it leaves this computer but a summary in `found.json`. The work is Job Finder's `pipeline/learned.py`.
+- Every try to read an employer is one line in `/work/learned`: which site, hiring system and method, what came of it, why not, and how long it took. Never text of a
+  page. Six months are kept. The collector writes its own file (it tells Job Finder who it is with `JF_WHO=collector`), the searcher another.
+- From those lines and the saved jobs the searcher learns which method to try first for a site or hiring system, and how often each employer posts jobs.
+  Employers that post often are looked at more often (`sensor.py`).
+- What is learned has numbered versions, and none is ever written over. `scraper undo` goes back one; what was undone is only learned again from new tries.
+- `scraper status` shows in one line which version is in use, how many tries are remembered, and whether experiments are paused.
+- Nothing learned, or the files damaged? Then everything goes the usual way.
 
 ## Contacts of employers
 The searcher also looks up what employers publish about themselves: a copyright or legal e-mail address first, else a general one, with telephone,

@@ -3,7 +3,9 @@ python -m jobs check            test the protections and read five real job site
 python -m jobs compare          read 50 employers and hold the result against Job Finder's jobs of today
 python -m jobs practice         read every employer once, as the real collection will, without publishing anything
 python -m jobs collect          the real collection, round after round (collect.py; courier.py brings it to GitHub)
-python -m jobs discover         find the job sites of employers that are not collected yet (discover.py)"""
+python -m jobs discover         find the job sites of employers that are not collected yet (discover.py)
+python -m jobs learned          what it has learned by itself (learned.py)
+python -m jobs undo [NUMBER]    go back to what it had learned before"""
 
 import argparse
 import logging
@@ -142,6 +144,10 @@ def main(argv=None) -> int:
     commands.add_parser("discover", help="find the job sites of new employers (used by scraper start)")
     commands.add_parser("turn", help="one turn of it (used by discover)")
     commands.add_parser("status", help="how the collection is doing")
+    lessons = commands.add_parser("learned", help="what it has learned by itself")
+    lessons.add_argument("what", nargs="?", choices=("show", "versions"), default="show")
+    back = commands.add_parser("undo", help="go back to what it had learned before")
+    back.add_argument("number", nargs="?", type=int, help="the version to go to (0: nothing learned)")
     commands.add_parser("key", help="make and show the key for GitHub")
     commands.add_parser("courier", help="bring the jobs to GitHub (used by scraper start)")
     link = commands.add_parser("contacts", help="connect your private dashboard, so it gets employers' contacts")
@@ -155,6 +161,12 @@ def main(argv=None) -> int:
         from . import courier
 
         return courier.make_key() if args.command == "key" else courier.main()
+    if args.command in ("learned", "undo"):
+        from . import learned
+
+        if args.command == "learned":
+            return learned.command(args.what)
+        return learned.command("undo", *([] if args.number is None else [args.number]))
     import scrapling.core.utils  # noqa: F401  (it sets up its own log first)
 
     logging.getLogger("scrapling").setLevel(logging.CRITICAL)

@@ -114,6 +114,21 @@ def _again(recheck: dict) -> str:
     )
 
 
+def _learned(found: dict) -> str:
+    """What the Improvement Manager remembers ("" before it has begun)."""
+    learned, tests = found.get("learned"), found.get("experiments")
+    parts = []
+    if isinstance(learned, dict):
+        tries = learned.get("attempts")
+        tries = sum(n for n in tries.values() if isinstance(n, int)) if isinstance(tries, dict) else 0
+        version = learned.get("version")
+        parts += [f"version {version} is in use" if version else "nothing in use yet", f"{tries:,} attempts remembered"]
+    if isinstance(tests, dict):
+        why = " ".join(str(tests.get("paused") or "").split())[:150]
+        parts.append(f"experiments PAUSED ({why})" if why else "experiments not paused")
+    return f"Learned: {'; '.join(parts)}." if parts else ""
+
+
 def status() -> None:
     found = collect._read(FOUND / "found.json")
     turn, counts = collect._read(STATE), found.get("counts") or {}
@@ -136,5 +151,7 @@ def status() -> None:
         )
         if line := _again(found.get("recheck") or {}):
             print(line)
+    if line := _learned(found):
+        print(line)
     if turn.get("code") == 4:
         print("Nobody is due right now. It looks again by itself.")

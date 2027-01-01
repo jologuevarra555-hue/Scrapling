@@ -8,6 +8,8 @@ rem contacts CODE        connect your private dashboard, so employers' contacts 
 rem start                collect for real, every 3 hours, and look for new employers; also after a restart of the computer
 rem stop                 stop collecting
 rem status               how it is going
+rem learned              what it has learned by itself (learned versions: every version of it)
+rem undo                 go back to what it had learned before (undo 3: to version 3; undo 0: nothing learned)
 rem read "ADDRESS"       read one page (keep the quotes)
 setlocal
 docker info >nul 2>&1

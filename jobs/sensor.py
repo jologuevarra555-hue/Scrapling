@@ -9,8 +9,9 @@ and the board asks for it every few minutes (Job Finder's ui/board.js).
     read only in part did not show for that long counts as gone.
 The clock behind SILENT only runs while readings work: a night off, or a home without internet, hides nothing.
 
-The quick look: every QUICK minutes the employers from whose lists the most jobs left lately are read again. Who they are follows from the
-saved jobs by itself. It shares the pace (pace.py) with the round, so no site is read faster than before."""
+The quick look: every QUICK minutes the employers on whose lists the most changes are read again: jobs that left lately, and the new jobs they
+usually post (learned by Job Finder's pipeline/learned.py). Who they are follows from the saved jobs by itself. It shares the pace (pace.py)
+with the round, so no site is read faster than before."""
 
 import json
 import os
@@ -63,6 +64,16 @@ def _jobs(root: Path, name: str) -> list:
 
 def _listed(jobs: list) -> dict:
     return {p["canonical_url"]: p.get("last_seen") or "" for p in jobs if p.get("listed_now", True)}
+
+
+def _rhythm() -> dict:
+    """{employer: new jobs a week}, as far as it was learned. {} when nothing was, or when Job Finder's programs here do not know it yet."""
+    try:
+        from pipeline import learned
+
+        return learned.load(practice.WORK / "learned")["rhythm"]
+    except (ImportError, AttributeError, KeyError, TypeError):
+        return {}
 
 
 class Sensors:
@@ -155,7 +166,7 @@ class Sensors:
             self._save()
 
     def busiest(self, employers: list, most: int = EMPLOYERS) -> list:
-        """The employers from whose lists the most jobs left in the last two weeks."""
+        """The employers with the most changes in two weeks: the jobs that left their lists lately, and the new ones they usually post in that time."""
         since = (datetime.now(timezone.utc) - LATELY).isoformat(timespec="seconds")
         left = {
             s["id"]: sum(
@@ -163,8 +174,10 @@ class Sensors:
             )
             for s in employers
         }
-        some = [s for s in employers if left[s["id"]] and self.slow.get(s["id"], 0) < time.time() - 86400]
-        return sorted(some, key=lambda s: -left[s["id"]])[:most]
+        rhythm = _rhythm()
+        busy = {name: n + rhythm.get(name, 0) * LATELY.days / 7 for name, n in left.items()}
+        some = [s for s in employers if busy[s["id"]] >= 1 and self.slow.get(s["id"], 0) < time.time() - 86400]
+        return sorted(some, key=lambda s: -busy[s["id"]])[:most]
 
 
 class QuickLook:

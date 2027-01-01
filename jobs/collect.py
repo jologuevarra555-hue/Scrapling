@@ -110,6 +110,7 @@ def _ready():
     holds = _read(WORK / "taken.json").get("holds")
     if isinstance(holds, list):
         os.environ["JF_SOURCE_HOLDS"] = json.dumps(holds)  # employers the owner paused
+    os.environ["JF_WHO"] = "collector"  # Job Finder's pipeline/learned.py remembers how each of these readings went
     try:
         ready = finder.start(practice.HOURS)
         if not ready:

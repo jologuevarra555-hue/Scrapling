@@ -55,6 +55,15 @@ def test_the_status_says_how_far_it_is(tmp_path, monkeypatch, capsys):
     assert "40 of 100 looked at; 7 can be collected (5 have jobs now), 20 have a careers page" in capsys.readouterr().out
 
 
+def test_the_status_says_how_far_the_second_look_is(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(discover, "FOUND", tmp_path)
+    monkeypatch.setattr(discover, "STATE", tmp_path / "turn.json")
+    now = {"failed": {"ready": 3, "failed": 10, "not yet": 7}, "no website": {"read": 1, "not yet": 4}}
+    put(tmp_path, "found.json", {"counts": {"employers": 100}, "recheck": {"now": now}})
+    discover.status()
+    assert "14 of 25 done; 4 of them can be collected after all" in capsys.readouterr().out
+
+
 def test_the_courier_keeps_found_employers_apart_from_jobs(tmp_path):
     inbox = tmp_path / "inbox.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(inbox)], check=True)

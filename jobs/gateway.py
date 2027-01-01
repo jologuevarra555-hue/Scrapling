@@ -12,7 +12,7 @@ import socket
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from .safety import Unsafe, check_port, public_ips
+from .safety import NoSuchName, NotLookedUp, Unsafe, check_port, public_ips
 
 PORT = 3128
 MAX_BYTES = 100_000_000  # from one connection
@@ -21,11 +21,16 @@ MORE_BYTES = {
 }  # Job Finder's saved jobs come from there in one go (100 MB in December 2026)
 QUIET = 120  # seconds without any data before a connection is closed
 CONNECT_TIMEOUT = 10
+AGAIN = 1  # second before a name is asked for once more, when the name service gave no answer
 
 
 async def allowed(host: str, port: int) -> list:
     check_port(port)
-    return await asyncio.to_thread(public_ips, host, port, socket.getaddrinfo)
+    try:
+        return await asyncio.to_thread(public_ips, host, port, socket.getaddrinfo)
+    except NotLookedUp:
+        await asyncio.sleep(AGAIN)
+        return await asyncio.to_thread(public_ips, host, port, socket.getaddrinfo)
 
 
 async def connect(ips: list, host: str, port: int):
@@ -85,12 +90,12 @@ async def serve(reader, writer) -> None:
 
         if method == "GET" and target.startswith("/check?"):
             asked = parse_qs(urlsplit(target).query)
-            refused = None
+            refused = kind = None
             try:
                 await allowed(asked["host"][0], int(asked["port"][0]))
             except Unsafe as e:
-                refused = str(e)
-            answer(writer, "200 OK", json.dumps({"refused": refused}), "application/json")
+                refused, kind = str(e), type(e).__name__
+            answer(writer, "200 OK", json.dumps({"refused": refused, "kind": kind}), "application/json")
             return
 
         tunnel = method == "CONNECT"
@@ -114,6 +119,8 @@ async def serve(reader, writer) -> None:
             for task in both:
                 task.cancel()
             await asyncio.gather(*both, return_exceptions=True)
+    except (NoSuchName, NotLookedUp) as e:  # there is nothing to open. Not a danger, so not the answer for one (403)
+        answer(writer, "502 Bad Gateway" if isinstance(e, NoSuchName) else "503 Service Unavailable", str(e))
     except Unsafe as e:
         print(f"REFUSED {host}: {e}", flush=True)
         answer(writer, "403 Forbidden", str(e))

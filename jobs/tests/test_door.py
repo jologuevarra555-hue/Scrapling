@@ -119,6 +119,59 @@ def test_a_broken_certificate_stops_the_site_and_is_reported(site):
     assert site.asked == ["download"] and "STOPPED FOR SAFETY" in door.report.text()
 
 
+@pytest.mark.parametrize(
+    "error, said",
+    [
+        ("SSL certificate problem: certificate has expired", "it has expired"),
+        ("SSL: no alternative certificate subject name matches target hostname 'www.a.ca'", "it belongs to another website"),
+        ("SSL certificate problem: self-signed certificate in certificate chain", "the site made it itself"),
+        ("net::ERR_CERT_AUTHORITY_INVALID at https://a.ca/", "nobody known vouches for it"),
+        ("error:0A:SSL routines:OPENSSL_internal:CERTIFICATE_VERIFY_FAILED", "it could not be checked"),
+        ("TLS connect error: error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE", ""),
+        ("net::ERR_ABORTED at https://a.ca/certificate-programs", ""),
+    ],
+)
+def test_what_is_wrong_with_a_certificate(error, said):
+    assert door.reader.certificate_fault(error) == said
+
+
+HALF_SENT = Exception("SSL certificate problem: unable to get local issuer certificate")
+
+
+def test_chrome_decides_about_a_certificate_that_was_half_sent(site):
+    site.downloads, site.visits = [HALF_SENT], [(200, HTML)]
+    assert door.fetch(URL).how == "browser" and site.asked == ["download", "browser"]
+
+
+def test_when_chrome_refuses_it_too_the_site_is_stopped(site):
+    site.downloads, site.visits = [HALF_SENT], [Exception("net::ERR_CERT_AUTHORITY_INVALID")]
+    with pytest.raises(Refused, match="safety.*nobody known"):
+        door.fetch(URL)
+    assert "STOPPED FOR SAFETY" in door.report.text()
+
+
+@pytest.mark.parametrize("ask", [{"expect": "pdf"}, {"payload": {"q": 1}}, {"visit": "a visit"}])
+def test_without_chrome_a_half_sent_certificate_stops_the_site(site, ask):
+    site.downloads = [HALF_SENT]
+    with pytest.raises(Refused, match="safety"):
+        door.fetch(URL, **ask)
+
+
+def test_a_site_we_cannot_agree_with_is_a_fault_not_a_danger(site):
+    site.downloads = [Exception("TLS connect error: error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE")] * 3
+    site.visits = [(200, HTML)]
+    assert door.fetch(URL).how == "browser"
+
+
+def test_a_missing_name_after_a_redirect_is_not_a_danger(site, monkeypatch):
+    monkeypatch.setattr(door, "GATEWAY", "http://gateway:3128")
+    site.downloads = [ConnectionError("curl: (7) CONNECT tunnel failed, response 502")]
+    site.visits = [Exception("net::ERR_TUNNEL_CONNECTION_FAILED")]
+    with pytest.raises(Refused) as e:
+        door.fetch(URL, retries=0)
+    assert "safety" not in str(e.value) and "STOPPED" not in door.report.text()
+
+
 def test_where_a_site_sends_us_is_checked_too(site, monkeypatch):
     def check(url):
         if "strange" in url:

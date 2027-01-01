@@ -9,7 +9,7 @@ import pytest
 
 from jobs import __main__ as command
 from jobs import gateway, reader, safety
-from jobs.safety import KNOWN_BAD, Unsafe, check_address, public_ips
+from jobs.safety import KNOWN_BAD, NoSuchName, NotLookedUp, Unsafe, check_address, public_ips
 
 PAGE = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
 
@@ -122,6 +122,68 @@ def test_ipv6_does_not_hide_the_home_network(ip):
         check_address("https://a.example/", resolves_to(ip))
 
 
+def says(*answers):
+    """A name service: each answer is an error code or an address, one after the other (the last one stays)."""
+    left = list(answers)
+
+    def ask(host, port, **_):
+        answer = left.pop(0) if len(left) > 1 else left[0]
+        if isinstance(answer, int):
+            raise socket.gaierror(answer, "no")
+        return resolves_to(answer)(host, port)
+
+    return ask
+
+
+@pytest.fixture
+def pauses(monkeypatch):
+    monkeypatch.setattr(safety, "_silent", {})
+    return []
+
+
+def test_a_name_that_does_not_exist_is_told_at_once(pauses):
+    with pytest.raises(NoSuchName, match="could not be found"):
+        check_address("https://no.example/", says(socket.EAI_NONAME), sleep=pauses.append)
+    with pytest.raises(NoSuchName):
+        check_address("https://no.example/", says(socket.EAI_NODATA), sleep=pauses.append)
+    assert pauses == []
+
+
+def test_a_short_failure_of_the_name_service_is_waited_out(pauses):
+    check_address("https://a.example/", says(socket.EAI_AGAIN, socket.EAI_AGAIN, "8.8.8.8"), sleep=pauses.append)
+    assert pauses == [2, 6]
+
+
+def test_a_name_that_stays_without_an_answer_is_not_called_missing(pauses):
+    for _ in range(3):
+        with pytest.raises(NotLookedUp, match="could not be looked up right now"):
+            check_address("https://a.example/", says(socket.EAI_AGAIN), sleep=pauses.append)
+    assert pauses == [2, 6, 15]  # the next pages of that site do not wait all over again
+
+
+def test_waiting_never_lets_a_private_address_through(pauses):
+    with pytest.raises(Unsafe, match="private network"):
+        check_address("https://a.example/", says(socket.EAI_AGAIN, "192.168.1.1"), sleep=pauses.append)
+
+
+@pytest.mark.parametrize("fault, kind, status", [(socket.EAI_NONAME, "NoSuchName", b"502"), (socket.EAI_AGAIN, "NotLookedUp", b"503")])
+def test_the_gateway_tells_a_missing_name_from_a_danger(monkeypatch, fault, kind, status):
+    monkeypatch.setattr(gateway, "AGAIN", 0)
+    monkeypatch.setattr(gateway, "public_ips", lambda host, port, _: public_ips(host, port, says(fault)))
+    got, _ = asyncio.run(_talk(b"GET /check?host=a.example&port=443 HTTP/1.1\r\n\r\n", PAGE))
+    assert json.loads(got.partition(b"\r\n\r\n")[2])["kind"] == kind
+    got, arrived = asyncio.run(_talk(b"CONNECT a.example:443 HTTP/1.1\r\n\r\n", PAGE))
+    assert got.startswith(b"HTTP/1.1 " + status) and arrived == []
+
+
+def test_the_gateway_asks_a_silent_name_service_once_more(monkeypatch):
+    monkeypatch.setattr(gateway, "AGAIN", 0)
+    ask = says(socket.EAI_AGAIN, "8.8.8.8")
+    monkeypatch.setattr(gateway, "public_ips", lambda host, port, _: public_ips(host, port, ask))
+    got, arrived = asyncio.run(_talk(b"CONNECT a.example:443 HTTP/1.1\r\n\r\nsecret", PAGE))
+    assert got.startswith(b"HTTP/1.1 200") and arrived == [b"secret"]
+
+
 def test_the_box_asks_the_gateway(monkeypatch):
     ready = threading.Event()
     where = {}
@@ -133,7 +195,8 @@ def test_the_box_asks_the_gateway(monkeypatch):
         await where["stop"].wait()
         server.close()
 
-    monkeypatch.setattr(gateway, "public_ips", lambda h, p, _: public_ips(h, p, resolves_to("10.0.0.1" if "home" in h else "8.8.8.8")))
+    answers = {"home.example": resolves_to("10.0.0.1"), "public.example": resolves_to("8.8.8.8"), "no.example": says(socket.EAI_NONAME)}
+    monkeypatch.setattr(gateway, "public_ips", lambda h, p, _: public_ips(h, p, answers[h]))
     thread = threading.Thread(target=lambda: asyncio.run(run()))
     thread.start()
     ready.wait(5)
@@ -142,6 +205,8 @@ def test_the_box_asks_the_gateway(monkeypatch):
         check_address("https://public.example/")
         with pytest.raises(Unsafe, match="private network"):
             check_address("https://home.example/")
+        with pytest.raises(NoSuchName):
+            check_address("https://no.example/")
     finally:
         where["loop"].call_soon_threadsafe(where["stop"].set)
         thread.join(5)

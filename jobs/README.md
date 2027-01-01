@@ -62,6 +62,9 @@ official website, careers page, hiring system, settings, and a trial that reads 
 Finder's `scripts/look_up.py`, fetched new every 3 hours.
 - It remembers where it was. An employer with nothing open is looked at again every week, one without a careers page every month.
 - It gives way to the collection when the computer is busy. `JOBS_SEARCH_CPUS` (2) and `JOBS_SEARCH_MEMORY` (3g) in `.env` change what it may use.
+- A website counts as missing only when the name service says so on two different days. When it gives no answer, the searcher waits (2, 6 and 15 seconds) and asks
+  again, and looks at that employer again the next day.
+- A website that now leads to another one is followed only when that one proves to be the same employer's (name and address). The others are listed for the owner.
 - Nothing is switched on here. The courier brings the list to `job-inbox` (branch `found`) every hour; Job Finder's `scripts/add_found.py` checks it and adds the employers.
 - `scraper status` shows how many were looked at.
 
@@ -78,7 +81,7 @@ new every 3 hours. Each turn it takes at most one hour, so finding job sites goe
 2. If that is refused or nearly empty: a hidden browser.
 3. If the site shows a Cloudflare check: a hidden browser that solves it.
 
-It stops at once when an address is not safe, the security certificate is broken, the page is gone, or the site says "too many requests".
+It stops at once when an address is not safe, the security certificate is broken (the report says what is wrong with it), the page is gone, or the site says "too many requests".
 
 Job Finder's readers come in through `door.py`, which works the same way but gives back exactly what the site sent. It also:
 - gives all employers on one server one queue, and goes slower after "too many requests" (`pace.py`);
@@ -90,7 +93,7 @@ Job Finder's readers come in through `door.py`, which works the same way but giv
 |---|---|
 | It runs in a Docker box, not as administrator, and sees one folder of the computer: `jobs\output` | `compose.yaml`, `Dockerfile` |
 | Chrome's own sandbox is on (Scrapling leaves it off) | `reader.py`, `seccomp.json` |
-| Broken security certificates are refused (Scrapling's browser accepts them) | `reader.py` |
+| Broken security certificates are refused (Scrapling's browser accepts them). When a site only forgot to send the middle part of its certificate, Chrome looks that part up and decides, as strictly as for any visitor | `reader.py`, `door.py` |
 | The scraper and its browser have no internet of their own. Everything goes through a small gateway that checks each connection, also those a page makes by itself | `gateway.py`, `compose.yaml` |
 | Addresses inside the home network are refused (Scrapling allows them) | `safety.py`, `__init__.py` |
 | Known dangerous sites are refused: names are looked up with Cloudflare's free malware-blocking service (1.1.1.2) | `compose.yaml`, `safety.py` |

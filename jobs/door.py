@@ -26,7 +26,7 @@ from . import reader
 from .memory import Memory
 from .pace import Pace, server
 from .report import Report
-from .safety import GATEWAY, Unsafe, check_address
+from .safety import GATEWAY, NoSuchName, NotLookedUp, Unsafe, check_address
 
 GIVE_UP = 3  # failed browser visits in a row before the rest of a site waits for the next run
 LATER = (500, 502, 503, 504)
@@ -74,10 +74,10 @@ def _stop(url: str, reason: str):
 def _check(url: str) -> None:
     try:
         check_address(url)
+    except (NoSuchName, NotLookedUp) as e:  # an ordinary fault (or a site that closed), not a danger
+        report.failed(url, str(e))
+        raise Refused(f"{url}: {e}") from None
     except Unsafe as e:
-        if "could not be found" in str(e):  # an ordinary fault (or a site that closed), not a danger
-            report.failed(url, str(e))
-            raise Refused(f"{url}: {e}") from None
         _stop(url, str(e))
 
 
@@ -203,9 +203,11 @@ def _reason(e: Exception) -> str:
     return f"{type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else 'no details'}"
 
 
-def _raise_when_unsafe(url: str, e: Exception) -> None:
-    if reader.CERTIFICATE.search(str(e)):
-        _stop(url, "its security certificate is not in order")
+def _raise_when_unsafe(url: str, e: Exception, browser_decides: bool = False) -> None:
+    """browser_decides: a browser comes next, and it refuses a broken certificate too (reader.SAFE_BROWSER)."""
+    if fault := reader.certificate_fault(str(e)):
+        if not (browser_decides and reader.HALF_SENT.search(str(e))):
+            _stop(url, f"its security certificate is not in order ({fault})")
     if GATEWAY and reader.REFUSED.search(str(e)):
         _stop(url, "it leads to an address that is not safe")
 
@@ -233,9 +235,9 @@ def fetch(url: str, *, expect=None, max_bytes=15_000_000, retries=2, backoff=2.0
             try:
                 got, retry_after = _download(url, expect, payload, visit)
             except Exception as e:  # curl has many kinds of error; all mean that nothing came
-                _raise_when_unsafe(url, e)
+                _raise_when_unsafe(url, e, browser and _broken.get(server(url), 0) < GIVE_UP)
                 problem, status = _reason(e), None
-                if attempt < retries:
+                if attempt < retries and not reader.HALF_SENT.search(str(e)):
                     pace.sleep(backoff * (attempt + 1))
                     continue
                 break

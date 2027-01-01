@@ -39,6 +39,20 @@ GUARD = re.compile(
 )
 SMALL = 10_000  # characters of HTML
 CERTIFICATE = re.compile(r"certificate|ERR_CERT|ERR_SSL|SSL routines", re.I)
+# Which fault it is: (words of the error, what to tell). The first that fits.
+CERTIFICATE_FAULTS = (
+    (re.compile(r"expired|not yet valid|ERR_CERT_DATE_INVALID", re.I), "it has expired"),
+    (
+        re.compile(r"subject name|hostname mismatch|not valid for|ERR_CERT_COMMON_NAME_INVALID", re.I),
+        "it belongs to another website",
+    ),
+    (re.compile(r"self[- ]signed", re.I), "the site made it itself"),
+    (re.compile(r"local issuer|ERR_CERT_AUTHORITY_INVALID", re.I), "nobody known vouches for it"),
+)
+# A site that forgot to send the middle part of its certificate. A download cannot look that part up, Chrome can: it decides,
+# as strictly as for any visitor.
+HALF_SENT = re.compile(r"unable to get (?:local )?issuer", re.I)
+ABOUT_CERTIFICATE = re.compile(r"certificate|ERR_CERT", re.I)
 REFUSED = re.compile(
     r"CONNECT\b.*\b403|Tunnel connection failed: 403|\b403\b.*CONNECT", re.I
 )  # the gateway said no, usually after a redirect
@@ -67,6 +81,15 @@ class Page:
     @property
     def nearly_empty(self) -> bool:
         return len(self.text) < LITTLE_TEXT
+
+
+def certificate_fault(error: str) -> str:
+    """What is wrong with the site's certificate, in a few words. "" when the error is about something else, also when the two
+    sides found no common way to talk ("SSL routines", ERR_SSL): then no certificate was looked at, so none is broken."""
+    error = re.sub(r"https?://\S+", "", error)
+    if not ABOUT_CERTIFICATE.search(error):
+        return ""
+    return next((said for words, said in CERTIFICATE_FAULTS if words.search(error)), "it could not be checked")
 
 
 def robot_check(page: str) -> bool:

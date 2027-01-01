@@ -102,8 +102,21 @@ def main(sleep=time.sleep) -> int:
         sleep(wait)
 
 
+def _again(recheck: dict) -> str:
+    """How far the second look at employers without a result is ("" when there is none)."""
+    rows = [n for became in (recheck.get("now") or {}).values() for n in became.items()]
+    every, left = sum(n for _, n in rows), sum(n for what, n in rows if what == "not yet")
+    good = sum(n for what, n in rows if what in ("ready", "empty", "read"))
+    return (
+        f"Second look at employers that failed: {every - left} of {every} done; {good} of them can be collected after all."
+        if every
+        else ""
+    )
+
+
 def status() -> None:
-    turn, counts = collect._read(STATE), collect._read(FOUND / "found.json").get("counts") or {}
+    found = collect._read(FOUND / "found.json")
+    turn, counts = collect._read(STATE), found.get("counts") or {}
     looked = collect._read(CONTACTS / "contacts.json").get("counts") or {}
     if looked:
         print(
@@ -121,5 +134,7 @@ def status() -> None:
             f"New employers: {every - left} of {every} looked at; {good} can be collected"
             f" ({counts.get('ready', 0)} have jobs now), {counts.get('watch', 0)} have a careers page and are looked at again every week."
         )
+        if line := _again(found.get("recheck") or {}):
+            print(line)
     if turn.get("code") == 4:
         print("Nobody is due right now. It looks again by itself.")
